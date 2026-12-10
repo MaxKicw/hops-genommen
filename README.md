@@ -1,69 +1,73 @@
-# 🍺 Hops genommen – der KI-Hopfenmakler
+# 🍺 Hops genommen – the AI hop broker
 
-> Ein Anruf, mehrere Gebote: Der Hallertauer Hopfenpflanzer meldet seine Menge einmal am Telefon, wir holen Gebote bei Händlern, Genossenschaft, Marktplätzen und Brauereien ein.
+> One call, several bids: a Hallertau hop grower reports their volume once by phone, we collect bids from traders, the cooperative, marketplaces and breweries.
 
 **Cloud Community Days 2026 · Track 2: Enable Bavarian Companies to do AI**
 
+**Building something? Read [`docs/FLOW.md`](docs/FLOW.md) first**: flow, required data, rules, who sees what and the MVP decisions on one page. Why we build it this way: [`docs/PRODUCT.md`](docs/PRODUCT.md).
+
+The product speaks German to growers (phone, SMS, pages). Docs are in English.
+
 ---
 
-## Das Problem
+## The problem
 
-Die Hallertau ist das größte Hopfenanbaugebiet der Welt und steckt in der schwersten Krise seit Jahrzehnten:
+The Hallertau is the world's largest hop region and is in its worst crisis in decades:
 
-| Zahl | Bedeutung |
+| Figure | Meaning |
 |---|---|
-| **−22 %** | Ernte 2026 gegenüber dem Vorjahr (rund 33.800 t) |
-| **62** | Betriebe haben 2026 aufgegeben, bundesweit bleiben 904 |
-| **80–100 Mio €** | fehlen den deutschen Hopfenpflanzern 2026 |
-| **78 % → 34 %** | Anteil der Ernte mit Abnahmevertrag, 2026 bis 2029 |
+| **−22 %** | Harvest 2026 vs. last year (about 33,800 t) |
+| **62** | Farms quit in 2026, 904 remain in Germany |
+| **80–100 M€** | Missing for German hop growers in 2026 |
+| **78 % → 34 %** | Share of the harvest under contract, 2026 to 2029 |
 
-Dazu kommt: Der Weltmarkt ist **strukturell überversorgt**. Handel und Brauer haben volle Läger, Spotpreise lagen zuletzt teils unter den Herstellungskosten.
+On top, the world market is **structurally oversupplied**. Traders and brewers have full stocks, spot prices were partly below production cost.
 
-**Was das für 2026 heißt:** Die schwache Ernte ist großteils über Verträge verkauft, freie Ware bleibt laut Pflanzerverband kaum übrig. **Das eigentliche Problem kommt danach:** Die Vertragsquote fällt auf 69 % für 2027 und 51 % für 2028, neue Verträge sind schwer zu bekommen. Immer mehr Pflanzer stehen also bald mit Ware ohne Abnehmer da.
+**What this means for 2026:** the weak harvest is mostly sold under contract; according to the growers' association hardly any free hops are left. **The real problem comes next:** contract coverage drops to 69 % for 2027 and 51 % for 2028, and new contracts are hard to get. Soon many growers will have hops without a buyer.
 
-**Der Normalfall heute:** Der Pflanzer hat einen Vorvertrag mit seinem Händler oder der Genossenschaft (HVG). Was übrig ist, bietet er per Anruf demselben Händler an und nimmt, was geboten wird. Preise gibt es nur auf Anfrage. Digitale Spotmärkte sind angekündigt (z. B. [Lupulin Exchange](https://www.brewersassociation.org/member-news/lupulin-exchange-and-yakima-chief-hops-collaborate-to-launch-market-platform-in-europe/)), aber dort muss der Pflanzer selbst Inserate pflegen.
+**The normal case today:** the grower has a forward contract with their trader or the cooperative (HVG). Whatever is left they offer to the same trader by phone and take what is offered. Prices only on request. Digital spot markets are announced (e.g. [Lupulin Exchange](https://www.brewersassociation.org/member-news/lupulin-exchange-and-yakima-chief-hops-collaborate-to-launch-market-platform-in-europe/)), but there the grower has to maintain listings themselves.
 
-**Wir ersetzen den Händler nicht, wir holen mehrere an den Tisch.** Details, Quellen und Annahmen: [`docs/PRODUKT.md`](docs/PRODUKT.md). **Wer was baut: zuerst [`docs/ABLAUF.md`](docs/ABLAUF.md) lesen** (Ablauf, Pflichtfelder, Regeln, wer was sieht, offene Entscheidungen auf einer Seite).
+**We don't replace the trader, we bring several to the table.**
 
-## Die Lösung
+## The solution
 
-Kein Formular, keine App, ein Anruf:
+No form, no app, one call:
 
-1. **Anruf:** Der Pflanzer ruft an: „Ich hab noch zwei Tonnen Perle.“ Der Voice-Agent fragt Sorte, Menge, Erntejahr, Form und Preisvorstellung ab und bestätigt alles. Eine SMS mit Zusammenfassung und Link folgt.
-2. **Automatische Anfrage:** Die Plattform wählt sofort 3–5 Abnehmer aus unserer **Kundenkartei**, nach Priorität (A/B/C), Sorte und Entfernung, und schickt jedem eine Mail mit eigenem Gebotslink, ohne Login. Brauereien im Umkreis kommen aus der Open Brewery DB in die Kartei. Gesperrte Abnehmer werden nie angefragt.
-3. **Gebote einsammeln:** Jedes Gebot geht per SMS an den Pflanzer. Alle Gebote sieht er auf einer Handy-Seite, oder er ruft an und der Agent liest sie vor.
-4. **Zuschlag:** Freigegeben wird nur der Verkauf. Der Pflanzer nimmt ein Gebot an, auf seiner Seite oder am Telefon. Der Käufer bekommt seinen Kontakt für die Abwicklung, alle anderen eine Absage.
+1. **Call:** "Ich hab noch zwei Tonnen Perle." The voice agent asks for variety, quantity, harvest year, form and price idea and confirms everything. An SMS with summary and link follows.
+2. **Automatic request:** the platform immediately picks 3–5 buyers from our **buyer registry** (priority A/B/C, variety, distance) and emails each a personal bid link, no login. Nearby breweries come from Open Brewery DB. Blocked buyers are never asked.
+3. **Collect bids:** every bid goes to the grower by SMS. They see all bids on a mobile page, or call and the agent reads them out.
+4. **Accept:** the only approval is the sale. The grower accepts one bid on their page or by phone. The buyer gets the grower's contact for fulfilment, everyone else a decline.
 
-Liegt das Erntejahr in der Zukunft, wird daraus automatisch eine **Vertragsanfrage** für 2027 oder 2028.
+A future harvest year automatically turns the offer into a **contract request** for 2027 or 2028.
 
-## Architektur
+## Architecture
 
 ```
- Bauer ☎️
+ Grower ☎️
     │
     ▼
-┌──────────────────────┐   Tool-Calls   ┌──────────────────────────┐
-│  Voice-Agent         │ ─────────────▶ │  Plattform / Backend     │
+┌──────────────────────┐   Tool calls   ┌──────────────────────────┐
+│  Voice agent         │ ─────────────▶ │  Platform / backend      │
 │  (Telnyx AI Asst.)   │                │  TypeScript, CF Workers  │
 └──────────────────────┘                │  D1 · Gemini             │
                                         └────────────┬─────────────┘
-                                                     │ Connector-Interface
+                                                     │ Connector interface
                        ┌─────────────────────────────┼─────────────────────────────┐
                        ▼                             ▼                             ▼
               ┌────────────────┐           ┌──────────────────┐          ┌──────────────────┐
-              │ Kundenkartei + │           │ Mail mit Gebots- │          │ SMS an Pflanzer  │
-              │ Open Brewery DB│           │ link (Resend)    │          │ (Telnyx)         │
+              │ Buyer registry │           │ Email with bid   │          │ SMS to grower    │
+              │ + Open Brewery │           │ link (Resend)    │          │ (Telnyx)         │
               └────────────────┘           └──────────────────┘          └──────────────────┘
                                                      │
                        ┌─────────────────────────────┼─────────────────────────────┐
                        ▼                             ▼                             ▼
              ┌──────────────────┐          ┌──────────────────┐          ┌──────────────────┐
-             │ Dashboard        │          │ Gebotsseite      │          │ Pflanzer-Ansicht │
-             │ (Makler, intern) │          │ /b/:token        │          │ /p/:token        │
+             │ Dashboard        │          │ Bid page         │          │ Grower page      │
+             │ (team, internal) │          │ /b/:token        │          │ /p/:token        │
              └──────────────────┘          └──────────────────┘          └──────────────────┘
 ```
 
-## Backend lokal starten
+## Run the backend locally
 
 ```sh
 cd platform
@@ -72,94 +76,95 @@ npm run dev      # cf dev
 npm test
 ```
 
-Alle Endpoints und der Ablauf: [`platform/README.md`](platform/README.md).
+All endpoints: [`platform/README.md`](platform/README.md).
 
-## Tech-Stack
+## Tech stack
 
-| Baustein | Technik |
+| Part | Tech |
 |---|---|
-| Telefon | Telnyx AI Assistant mit Tool-Calls ins Backend |
-| Backend | TypeScript auf Cloudflare Workers (`/platform`, `cf` CLI) |
-| KI | Gemini über Vertex AI (Gesprächsauswertung, Matching, Mails) |
-| Daten | Eigene Kundenkartei + [Open Brewery DB](https://www.openbrewerydb.org/) (rund 1.400 deutsche Brauereien, Suche im Umkreis) |
-| Speicher | Cloudflare D1 (Angebote, Kartei, Matches mit Geboten, Postausgang) |
-| Mail / SMS | Resend / Telnyx Messaging, ohne Key im Trockenlauf |
-| Frontend | Kleines Dashboard in React oder Angular |
+| Phone | Telnyx AI Assistant with tool calls into the backend |
+| Backend | TypeScript on Cloudflare Workers (`/platform`, `cf` CLI) |
+| AI | Gemini via Vertex AI (call analysis, matching, emails) |
+| Data | Own buyer registry + [Open Brewery DB](https://www.openbrewerydb.org/) (~1,400 German breweries, radius search) |
+| Storage | Cloudflare D1 (offers, registry, matches with bids, outbox) |
+| Email / SMS | Resend / Telnyx Messaging, dry run without key |
+| Frontend | Small dashboard in React or Angular |
 
 ---
 
 ## 👥 Teams
 
-### 1. Team Agent-Telefon & Plattform
+### 1. Agent phone & platform
 
-Baut alles vom Anruf bis zur Datenbank.
+Everything from the call to the database.
 
-- Telnyx AI Assistant einrichten: Begrüßung, Fragen nach Sorte, Menge, Erntejahr, Form, Preis, alles bestätigen
-- Tool-Calls `createOffer` (Angebot anlegen), `getBids` (Gebote vorlesen) und `acceptBid` (Gebot annehmen) ans Backend
-- SMS über Telnyx Messaging: SMS-fähigen Absender klären (siehe `platform/README.md`)
-- Dashboard zum Beobachten: Angebote, angefragte Abnehmer mit Begründung, Gebote und Postausgang live, Kundenkartei mit Prioritäten und Sperrliste pflegen
+- Telnyx AI Assistant: greeting, questions for variety, quantity, harvest year, form, price, confirm everything
+- Tool calls `createOffer` (create offer), `getBids` (read bids) and `acceptBid` (accept a bid) into the backend
+- SMS via Telnyx Messaging: clarify an SMS-capable sender (see `platform/README.md`)
+- Dashboard to watch: offers, requested buyers with reason, live bids and outbox; maintain the registry with priorities and block list
 
-**Ordner:** `/agent`, `/platform`, `/dashboard`
+**Folders:** `/agent`, `/platform`, `/dashboard`
 
-### 2. Team Connectoren
+### 2. Connectors
 
-Baut die Brücken zu anderen Plattformen, alle hinter demselben Interface (siehe unten).
+Bridges to other platforms, all behind the same interface (see below).
 
-- **Kundenkartei füllen:** 10–15 Demo-Abnehmer (Händler, Genossenschaft, Marktplatz, Brauereien) mit **eigenen Test-Adressen** anlegen, Prioritäten setzen
-- **Open Brewery DB:** steht schon (`GET /buyers/nearby`, `POST /buyers/import`). Offen: zu importierten Brauereien eine Kontaktadresse ergänzen
-- **Matching mit Gemini:** Die Regeln in `platform/src/matching.ts` stehen. Gemini kann die Begründung schreiben oder die Auswahl verfeinern
-- **Mail-Text mit Gemini:** persönlicher formulieren, Deutsch für Händler, Englisch fürs Ausland (in der Demo nur an Test-Adressen!)
-- **Marktplatz-Connector:** Lupulin Exchange & Co. Es gibt keine öffentliche API, daher als Mock mit sauberem Interface
+- **Fill the registry:** 10–15 demo buyers (trader, cooperative, marketplace, breweries) with **our own test addresses**, set priorities
+- **Open Brewery DB:** done (`GET /buyers/nearby`, `POST /buyers/import`). Open: add an email to imported breweries
+- **Matching with Gemini:** rules in `platform/src/matching.ts` are done. Gemini can write the reason or refine the pick
+- **Email text with Gemini:** more personal, German for German buyers, English abroad (demo: test addresses only!)
+- **Marketplace connector:** Lupulin Exchange & co. No public API, so a mock behind a clean interface
 
-**Ordner:** `/connectors`
+**Folder:** `/connectors`
 
-### 3. Team Business Development
+### 3. Business development
 
-Sorgt dafür, dass wir gewinnen.
+Makes sure we win.
 
-- Pitch und Präsentation finalisieren (Problem → Lücke → Lösung → Demo → Business)
-- Geschäftsmodell: Provision pro Deal? Abo für Genossenschaften? Partnerschaft mit Marktplätzen?
-- Partner und Markt: HVG, Hopfenring, Verband Deutscher Hopfenpflanzer, Lupulin Exchange, Craft-Brauereien
-- Übertragbarkeit zeigen: gleiches Muster für Spargel, Bergkäse, Holz
-- Demo-Drehbuch schreiben und proben: Wer ruft an, was sieht die Jury wann?
+- Finalize pitch (problem → gap → solution → demo → business)
+- Business model: commission per deal? Subscription for cooperatives? Marketplace partnership?
+- Partners and market: HVG, Hopfenring, German hop growers' association, Lupulin Exchange, craft breweries
+- Show transferability: same pattern for asparagus, mountain cheese, timber
+- Write and rehearse the demo script: who calls, what does the jury see when?
 
-**Ordner:** `/business`
+**Folder:** `/business`
 
 ---
 
-## 🔌 Gemeinsame Schnittstellen
+## 🔌 Shared interfaces
 
-Alle Teams arbeiten gegen dieselben Typen in [`shared/types.ts`](shared/types.ts): `HopOffer`, `Buyer` (Kundenkartei), `BuyerMatch` (Anfrage samt Gebot), `OutboxMessage` (SMS und Mails) und das `Connector`-Interface. Wer die Typen ändert, sagt es laut.
+All teams work against the same types in [`shared/types.ts`](shared/types.ts): `HopOffer`, `Buyer` (registry), `BuyerMatch` (request incl. bid), `OutboxMessage` (SMS and email) and the `Connector` interface. If you change the types, say so out loud.
 
-## 📁 Repo-Struktur
+## 📁 Repo structure
 
 ```
-/agent        Telnyx-Assistant: Prompt, Tool-Definitionen
-/platform     Backend (Cloudflare Worker, TypeScript), D1, Orchestrierung
-/dashboard    Demo-Dashboard
-/connectors   Open Brewery DB, Mail-Outreach, Marktplatz-Mocks
-/shared       Gemeinsame Typen
-/business     Pitch, Geschäftsmodell, Demo-Drehbuch
+/agent        Telnyx assistant: prompt, tool definitions
+/platform     Backend (Cloudflare Worker, TypeScript), D1, orchestration
+/dashboard    Demo dashboard
+/connectors   Open Brewery DB, email outreach, marketplace mocks
+/shared       Shared types
+/business     Pitch, business model, demo script
+/docs         Product doc and flow spec
 ```
 
-## ⏱️ Zeitplan (4 Stunden)
+## ⏱️ Timeline (4 hours)
 
-| Stunde | Agent & Plattform | Connectoren | Business Development |
+| Hour | Agent & platform | Connectors | Business development |
 |---|---|---|---|
-| 1 | Telnyx-Assistant steht, `createOffer`-Endpoint | Open Brewery DB angebunden | Pitch-Story, Geschäftsmodell |
-| 2 | D1 + Orchestrierung | Gemini-Matching | Partner & Markt recherchieren |
-| 3 | Dashboard live | Mail-Outreach + Marktplatz-Mock | Demo-Drehbuch |
-| 4 | **Gemeinsam:** Ende-zu-Ende-Test, Demo proben, Puffer | | |
+| 1 | Telnyx assistant, `createOffer` endpoint | Open Brewery DB connected | Pitch story, business model |
+| 2 | D1 + orchestration | Gemini matching | Research partners & market |
+| 3 | Dashboard live | Email outreach + marketplace mock | Demo script |
+| 4 | **Together:** end-to-end test, rehearse demo, buffer | | |
 
-## ⚠️ Spielregeln für die Demo
+## ⚠️ Demo rules
 
-- Mails gehen nur an eigene Test-Adressen, nie an echte Brauereien.
-- Marktplatz-Connectoren sind simuliert. Das sagen wir im Pitch offen.
-- Keine Secrets ins Repo, API-Keys gehören in `.env` (steht in `.gitignore`).
+- Emails go only to our own test addresses, never to real breweries.
+- Marketplace connectors are mocked. We say so openly in the pitch.
+- No secrets in the repo; API keys go into `.env` (in `.gitignore`).
 
-## Quellen
+## Sources
 
-- Verband Deutscher Hopfenpflanzer, Pressestatements Hopfenrundfahrt August 2026
-- Deutscher Hopfenwirtschaftsverband, IHGC-Marktbericht Juli 2026
-- [Lupulin Exchange & Yakima Chief Hops – Marktplatz für Europa](https://www.brewersassociation.org/member-news/lupulin-exchange-and-yakima-chief-hops-collaborate-to-launch-market-platform-in-europe/)
+- German hop growers' association (Verband Deutscher Hopfenpflanzer), press statements, hop tour August 2026
+- German Hop Industry Association (Deutscher Hopfenwirtschaftsverband), IHGC market report July 2026
+- [Lupulin Exchange & Yakima Chief Hops – marketplace for Europe](https://www.brewersassociation.org/member-news/lupulin-exchange-and-yakima-chief-hops-collaborate-to-launch-market-platform-in-europe/)
 - [Open Brewery DB](https://www.openbrewerydb.org/)

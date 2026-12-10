@@ -1,7 +1,7 @@
 import type { Buyer } from "../../shared/types.ts";
 
-// Open Brewery DB: öffentlich, kostenlos, ohne Key. Deutschland ist mit rund 1.400 Brauereien drin,
-// davon knapp 600 in Bayern. E-Mail-Adressen gibt es dort nicht, nur Telefon und Website.
+// Open Brewery DB: public, free, no key. About 1,400 German breweries,
+// almost 600 in Bavaria. No email addresses, only phone and website.
 
 const API = "https://api.openbrewerydb.org/v1/breweries";
 
@@ -43,7 +43,7 @@ const toNearby = (b: ObdbBrewery): NearbyBrewery => ({
 	website: b.website_url ?? undefined,
 });
 
-/** Brauereien nach Entfernung zu einem Punkt, geschlossene Betriebe ausgefiltert */
+/** Breweries by distance to a point, closed ones filtered out */
 export async function breweriesNear(
 	[lat, lon]: [number, number],
 	limit = 20,
@@ -64,7 +64,7 @@ export async function breweryById(id: string): Promise<NearbyBrewery | undefined
 	return toNearby((await res.json()) as ObdbBrewery);
 }
 
-/** Vorbelegung für die Kartei: Brauereien starten als C-Kunde, bis jemand eine E-Mail einträgt */
+/** Registry defaults: breweries start as C buyers until someone adds an email */
 export const breweryAsBuyer = (b: NearbyBrewery): Omit<Buyer, "id" | "createdAt"> => ({
 	name: b.name,
 	type: "brauerei",

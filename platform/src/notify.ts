@@ -1,12 +1,12 @@
-// SMS über Telnyx, Mail über Resend. Fehlt ein Key, läuft alles im Trockenlauf:
-// Die Nachricht landet trotzdem im Postausgang (Tabelle messages) und ist im Dashboard sichtbar.
+// SMS via Telnyx, email via Resend. Without a key everything is a dry run:
+// the message still lands in the outbox (table messages) and shows in the dashboard.
 
 export type NotifyConfig = {
 	telnyxApiKey?: string;
-	smsFrom?: string; // SMS-fähige Absendernummer oder alphanumerischer Absender, z. B. "Hopfen"
+	smsFrom?: string; // SMS-capable number or alphanumeric sender, e.g. "Hopfen"
 	resendApiKey?: string;
-	mailFrom?: string; // z. B. "Hops genommen <angebote@deine-domain.de>"
-	agentPhone: string; // Nummer, die der Pflanzer anrufen kann
+	mailFrom?: string; // e.g. "Hops genommen <angebote@your-domain.de>"
+	agentPhone: string; // number the grower can call
 };
 
 export function readConfig(env: object): NotifyConfig {

@@ -1,61 +1,61 @@
-# Platform: Infos fürs Team
+# Platform: notes for the team
 
-Backend von Hops genommen: ein Cloudflare Worker (TypeScript) mit D1-Datenbank. Er nimmt die Angebote vom Telefon-Agent an und liefert die Daten fürs Dashboard.
+Backend of Hops genommen: a Cloudflare Worker (TypeScript) with a D1 database. It takes offers from the phone agent, sends requests, collects bids and serves the data for the dashboard. Flow and rules: [`docs/FLOW.md`](../docs/FLOW.md).
 
-## Was live ist
+## What is live
 
 - **URL:** https://hopps-platform.winter-cloud-bb07.workers.dev
 - **Worker:** `hopps-platform`
-- **Datenbank:** D1 `hopps-db`, ID `5bfc2217-d068-4435-9655-ee7dde3e1317`
-- **Tabellen:** `offers`, `buyers` (Kundenkartei), `matches` (Anfrage samt Gebot), `messages` (Postausgang). Siehe `migrations/`.
-- ⚠️ **Migration `0002_bids_and_buyers.sql` ist noch nicht live eingespielt.** Erst live migrieren, dann deployen (siehe unten).
+- **Database:** D1 `hopps-db`, ID `5bfc2217-d068-4435-9655-ee7dde3e1317`
+- **Tables:** `offers`, `buyers` (registry), `matches` (request incl. bid), `messages` (outbox). See `migrations/`.
+- ⚠️ **Migration `0002_bids_and_buyers.sql` is not applied live yet.** Migrate live first, then deploy (see below).
 
-## Ablauf
+## Flow
 
-1. **Anruf:** Der Agent ruft `createOffer` auf. Das Angebot wird gespeichert, 3–5 Abnehmer aus der Kartei werden ausgewählt und **sofort automatisch angefragt**: Jeder mit E-Mail bekommt eine Mail mit eigenem Gebotslink `/b/:token`. Der Pflanzer bekommt eine **SMS** mit Bestätigung und Link zu seiner Seite `/p/:token`.
-2. **Einsammeln:** Der Abnehmer öffnet den Link und gibt Preis, Menge und Hinweis ein, ohne Login. Jedes Gebot geht per **SMS** an den Pflanzer.
-3. **Nachschauen:** Der Pflanzer öffnet `/p/:token` (bestes Gebot oben) oder ruft an, und der Agent liest per `getBids` vor.
-4. **Zuschlag – die einzige Freigabe:** Erst wenn der Pflanzer ein Gebot annimmt, wird verkauft. Das geht auf seiner Seite (Button „Dieses Gebot annehmen“, dann Bestätigung „Ja, verkaufen“) oder am Telefon per `acceptBid`. Danach:
-   - Der Gewinner bekommt eine Mail „Zuschlag“ mit Name und Telefonnummer des Pflanzers für die Abwicklung.
-   - Alle anderen Bieter bekommen eine Absage.
-   - Der Pflanzer bekommt eine SMS „Verkauft!“ mit dem Kontakt des Käufers.
-   - Weitere Gebote und ein zweiter Zuschlag sind gesperrt.
+1. **Call:** the agent calls `createOffer`. The offer is stored, 3–5 buyers are selected from the registry and **requested automatically**: everyone with an email gets a personal bid link `/b/:token`. The grower gets an **SMS** with confirmation and a link to their page `/p/:token`.
+2. **Collect:** the buyer opens the link and enters price, quantity and note, no login. Every bid goes to the grower by **SMS**.
+3. **Check:** the grower opens `/p/:token` (best bid first) or calls, and the agent reads out via `getBids`.
+4. **Accept, the only approval:** nothing is sold until the grower accepts a bid, on their page ("Dieses Gebot annehmen", then "Ja, verkaufen") or by phone via `acceptBid`. Then:
+   - The winner gets an award email with the grower's name and phone.
+   - All other bidders get a decline.
+   - The grower gets an SMS "Verkauft!" with the buyer's contact.
+   - Further bids and a second acceptance are blocked.
 
-Liegt `harvestYear` in der Zukunft, heißt die Anfrage in Mail und Seiten „Vertragsanfrage“.
+A future `harvestYear` turns the request into a "Vertragsanfrage" in emails and pages.
 
-**Auswahlregeln** (`src/matching.ts`): nur aktive Abnehmer, die die Sorte kaufen (leere Sortenliste = alle Sorten). Sortiert nach Priorität (1 = A-Kunde), dann ausdrücklich geführter Sorte, dann Entfernung zur Region. Höchstens 5. Wer schon angefragt ist, wird nicht doppelt angefragt.
+**Selection rules** (`src/matching.ts`): active buyers who take the variety (empty list = all varieties). Sorted by priority (1 = A), then explicit variety, then distance to the region. Max 5. Nobody is asked twice.
 
-**Sperrliste:** Abnehmer mit `active: false` werden nie angefragt (`PATCH /buyers/:id` mit `{ "active": false }`).
+**Block list:** buyers with `active: false` are never asked (`PATCH /buyers/:id` with `{ "active": false }`).
 
-**SMS und Mails:** Ohne API-Key läuft alles im **Trockenlauf**. Die Nachricht wird nicht verschickt, landet aber in `messages` mit `status: "dry-run"`, und das Dashboard kann sie zeigen. Für die Demo reicht das, wenn der Postausgang auf dem Beamer zu sehen ist.
+**SMS and email:** without an API key everything runs as a **dry run**. Nothing is sent, but the message lands in `messages` with `status: "dry-run"` and the dashboard can show it. Good enough for the demo if the outbox is on the projector.
 
 ## Endpoints
 
-Alle JSON-Endpoints senden CORS-Header. Das Dashboard kann also von einer anderen Domain zugreifen.
+All JSON endpoints send CORS headers, so the dashboard can live on another domain.
 
-| Methode  | Pfad                                       | Wofür                                                                                                                                                                                                           | Wer                   |
-| -------- | ------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------- |
-| GET      | `/`                                        | Health-Check, antwortet `hopps-platform ok`                                                                                                                                                                     | –                     |
-| POST     | `/offers`                                  | Angebot anlegen, Abnehmer automatisch anfragen, SMS an den Pflanzer. Antwort enthält `farmerUrl`, `contacted`, `skipped`                                                                                        | Agent (`createOffer`) |
-| GET      | `/offers`                                  | Alle Angebote, neueste zuerst                                                                                                                                                                                   | Dashboard             |
-| GET      | `/offers/:id`                              | Angebot, Matches mit Geboten, Postausgang, Link zur Pflanzer-Seite                                                                                                                                              | Dashboard             |
-| GET      | `/offers/:id/matches`                      | Nur die Matches                                                                                                                                                                                                 | Dashboard             |
-| POST     | `/offers/:id/request-bids`                 | Erneut Gebote einholen, z. B. nach Ergänzung der Kartei. Fragt nur neue Abnehmer an. Antwort: `contacted`, `skipped`                                                                                            | Dashboard             |
-| POST     | `/tools/get-bids`                          | `{ "farmerPhone": "…" }` → `{ text }` zum Vorlesen, pro Angebot `bestMatchId`                                                                                                                                   | Agent (`getBids`)     |
-| POST     | `/tools/accept-bid`                        | `{ "farmerPhone": "…", "matchId": "…" }` → Zuschlag. Nur mit der Nummer des Pflanzers. Antwort `{ text }`                                                                                                       | Agent (`acceptBid`)   |
-| GET/POST | `/b/:token`                                | Gebotsseite für den Abnehmer (HTML-Formular, oder JSON mit `accept: application/json`)                                                                                                                          | Abnehmer              |
-| GET      | `/p/:token`                                | Pflanzer-Ansicht: Angebot und alle Gebote, fürs Handy, mit Annehmen-Button                                                                                                                                      | Pflanzer              |
-| GET/POST | `/p/:token/accept`                         | Bestätigungsseite (`?m=<matchId>`), dann Zuschlag per Formular (`matchId`)                                                                                                                                      | Pflanzer              |
-| GET      | `/buyers`                                  | Kundenkartei, nach Priorität                                                                                                                                                                                    | Dashboard             |
-| POST     | `/buyers`                                  | Abnehmer anlegen: `name`, `type` (`haendler`, `genossenschaft`, `marktplatz`, `brauerei`), optional `email`, `phone`, `city`, `country`, `lat`, `lon`, `priority` (1–3), `varieties` (Liste), `notes`, `active` | Dashboard             |
-| PATCH    | `/buyers/:id`                              | Felder ändern, z. B. Priorität oder E-Mail ergänzen                                                                                                                                                             | Dashboard             |
-| GET      | `/buyers/nearby?region=Hallertau&limit=20` | Brauereien im Umkreis aus der Open Brewery DB, mit `inKartei`                                                                                                                                                   | Dashboard             |
-| POST     | `/buyers/import`                           | `{ "openBreweryId": "…" }` → Brauerei als C-Kunde in die Kartei übernehmen                                                                                                                                      | Dashboard             |
-| GET      | `/messages?offerId=…`                      | Postausgang (SMS und Mails), neueste zuerst                                                                                                                                                                     | Dashboard             |
+| Method   | Path                                       | Purpose                                                                                                                                                                                                    | Caller                |
+| -------- | ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------- |
+| GET      | `/`                                        | Health check, answers `hopps-platform ok`                                                                                                                                                                  | –                     |
+| POST     | `/offers`                                  | Create offer, request buyers automatically, SMS to grower. Response includes `farmerUrl`, `contacted`, `skipped`                                                                                           | Agent (`createOffer`) |
+| GET      | `/offers`                                  | All offers, newest first                                                                                                                                                                                   | Dashboard             |
+| GET      | `/offers/:id`                              | Offer, matches with bids, outbox, grower page link                                                                                                                                                         | Dashboard             |
+| GET      | `/offers/:id/matches`                      | Matches only                                                                                                                                                                                               | Dashboard             |
+| POST     | `/offers/:id/request-bids`                 | Request again, e.g. after adding buyers. Only new buyers are asked. Response: `contacted`, `skipped`                                                                                                       | Dashboard             |
+| POST     | `/tools/get-bids`                          | `{ "farmerPhone": "…" }` → `{ text }` to read out, `bestMatchId` per offer                                                                                                                                 | Agent (`getBids`)     |
+| POST     | `/tools/accept-bid`                        | `{ "farmerPhone": "…", "matchId": "…" }` → acceptance. Grower's number only. Response `{ text }`                                                                                                           | Agent (`acceptBid`)   |
+| GET/POST | `/b/:token`                                | Bid page for the buyer (HTML form, or JSON with `accept: application/json`)                                                                                                                                | Buyer                 |
+| GET      | `/p/:token`                                | Grower page: offer and all bids, mobile, with accept button                                                                                                                                                | Grower                |
+| GET/POST | `/p/:token/accept`                         | Confirmation page (`?m=<matchId>`), then acceptance via form (`matchId`)                                                                                                                                   | Grower                |
+| GET      | `/buyers`                                  | Registry, by priority                                                                                                                                                                                      | Dashboard             |
+| POST     | `/buyers`                                  | Create buyer: `name`, `type` (`haendler`, `genossenschaft`, `marktplatz`, `brauerei`), optional `email`, `phone`, `city`, `country`, `lat`, `lon`, `priority` (1–3), `varieties` (list), `notes`, `active` | Dashboard             |
+| PATCH    | `/buyers/:id`                              | Change fields, e.g. priority or add an email                                                                                                                                                               | Dashboard             |
+| GET      | `/buyers/nearby?region=Hallertau&limit=20` | Breweries nearby from Open Brewery DB, with `inKartei`                                                                                                                                                     | Dashboard             |
+| POST     | `/buyers/import`                           | `{ "openBreweryId": "…" }` → brewery into the registry as C buyer                                                                                                                                          | Dashboard             |
+| GET      | `/messages?offerId=…`                      | Outbox (SMS and email), newest first                                                                                                                                                                       | Dashboard             |
 
-`POST /offers` erwartet JSON nach `HopOffer` aus `/shared/types.ts`. `id`, `status` und `createdAt` setzt der Server. Die Telefonnummer wird auf `+49…` normalisiert. Die Antwort enthält zusätzlich `farmerUrl`, `contacted` und `skipped` (Abnehmer ohne E-Mail).
+`POST /offers` expects JSON per `HopOffer` in `/shared/types.ts`. The server sets `id`, `status` and `createdAt` and normalizes the phone to `+49…`.
 
-**Datenschutz:** Telefonnummer und Preisidee des Pflanzers erscheinen nie auf der Gebotsseite. Die Preisidee würde sonst jedes Gebot auf genau diesen Preis ziehen.
+**Privacy:** the grower's phone and price idea never appear on the bid page. The price idea would pull every bid to exactly that price.
 
 ```sh
 curl -X POST https://hopps-platform.winter-cloud-bb07.workers.dev/offers \
@@ -63,29 +63,29 @@ curl -X POST https://hopps-platform.winter-cloud-bb07.workers.dev/offers \
   -d '{"farmerName":"Testhof","farmerPhone":"+490000000","region":"Hallertau","variety":"Perle","quantityKg":2000,"harvestYear":2026,"form":"Pellets T90"}'
 ```
 
-Pflichtfelder: `farmerName`, `farmerPhone`, `region`, `variety`, `quantityKg`, `harvestYear`, `form`. Optional: `priceIdeaEurPerKg`. Fehlt ein Pflichtfeld, kommt `400` mit `missing: [...]`.
+Required: `farmerName`, `farmerPhone`, `region`, `variety`, `quantityKg`, `harvestYear`, `form`. Optional: `priceIdeaEurPerKg`. A missing field returns `400` with `missing: [...]`.
 
-Testdaten bitte mit `farmerName: "Testhof"` anlegen, damit wir sie vor der Demo gezielt löschen können.
+Create test data with `farmerName: "Testhof"` so we can delete it before the demo.
 
-## Lokal entwickeln
+## Local development
 
-Voraussetzung: Node 22.23 oder neuer (`engines` in `package.json`).
+Requires Node 22.23 or newer (`engines` in `package.json`).
 
 ```sh
 cd platform
 npm install
-npm run dev        # cf dev, lokal auf http://localhost:5173
+npm run dev        # cf dev, http://localhost:5173
 npm test
 npm run typecheck
 ```
 
-Lokal hat D1 erst Tabellen, wenn die Migrationen lokal angewendet sind:
+Local D1 only has tables after the migrations are applied locally:
 
 ```sh
 npx cf d1 migrations apply 5bfc2217-d068-4435-9655-ee7dde3e1317 --local
 ```
 
-Beobachtung: Bei mir landete das in einer anderen lokalen Datenbank als der, die `cf dev` nutzt. Fehlen in `cf dev` trotzdem Tabellen, spielt das Schema bei laufendem Dev-Server über den Local Explorer ein:
+Observed: this landed in a different local database than the one `cf dev` uses. If `cf dev` still has no tables, apply the schema through the local explorer while the dev server runs:
 
 ```sh
 for f in migrations/*.sql; do
@@ -95,55 +95,55 @@ for f in migrations/*.sql; do
 done
 ```
 
-Die Tests (`npm test`) spielen die Migrationen selbst in eine leere Datenbank ein.
+Tests (`npm test`) apply the migrations to an empty database themselves.
 
 ## Deploy
 
-Wir nutzen die neue `cf` CLI (`cloudflare.config.ts`), **nicht Wrangler**. Bitte keine `wrangler.jsonc` anlegen.
+We use the new `cf` CLI (`cloudflare.config.ts`), **not Wrangler**. Please don't add a `wrangler.jsonc`.
 
 ```sh
-npx cf auth login            # einmalig, Zugang zum Cloudflare-Account bei Max anfragen
+npx cf auth login            # once, ask Max for access to the Cloudflare account
 npm run deploy               # cf deploy
 ```
 
-Neue Tabelle oder Spalte:
+New table or column:
 
 ```sh
-npx cf d1 migrations create "beschreibung"     # legt Datei in migrations/ an
-npx cf d1 migrations apply 5bfc2217-d068-4435-9655-ee7dde3e1317 --local   # lokal testen
+npx cf d1 migrations create "description"     # creates a file in migrations/
+npx cf d1 migrations apply 5bfc2217-d068-4435-9655-ee7dde3e1317 --local   # test locally
 npx cf d1 migrations apply 5bfc2217-d068-4435-9655-ee7dde3e1317           # live
 ```
 
-Erst live migrieren, dann deployen.
+Migrate live first, then deploy.
 
-## Secrets (Gemini, Resend usw.)
+## Secrets (Gemini, Resend etc.)
 
-- In `cloudflare.config.ts` unter `env` deklarieren, zum Beispiel `GEMINI_API_KEY: bindings.secret()`.
-- Wert setzen: `npx wrangler secret put GEMINI_API_KEY --name hopps-platform`. `cf` kann einzelne Secrets noch nicht setzen.
-- Lokal kommen Secrets in `.dev.vars`. Die Datei ist in `.gitignore`, **nie committen**.
+- Declare them in `cloudflare.config.ts` under `env`, e.g. `GEMINI_API_KEY: bindings.secret()`.
+- Set the value: `npx wrangler secret put GEMINI_API_KEY --name hopps-platform`. `cf` can't set single secrets yet.
+- Locally, secrets go into `.dev.vars`. The file is in `.gitignore`, **never commit it**.
 
-### Secrets für SMS und Mail
+### Secrets for SMS and email
 
-| Name             | Wofür                                                                                                                                                             |
-| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `TELNYX_API_KEY` | SMS über Telnyx Messaging                                                                                                                                         |
-| `SMS_FROM`       | SMS-fähiger Absender. **Offen:** Ob die geliehene Walkahead-Nummer SMS kann und darf, mit Max klären. Sonst eine eigene Nummer oder ein alphanumerischer Absender |
-| `RESEND_API_KEY` | Mails über Resend                                                                                                                                                 |
-| `MAIL_FROM`      | Absender, z. B. `Hops genommen <angebote@…>` (Domain muss bei Resend verifiziert sein)                                                                            |
-| `AGENT_PHONE`    | Nummer, die auf der Pflanzer-Seite steht. Standard: die Telnyx-Nummer                                                                                             |
+| Name             | Purpose                                                                                                                                                       |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `TELNYX_API_KEY` | SMS via Telnyx Messaging                                                                                                                                      |
+| `SMS_FROM`       | SMS-capable sender. **Open:** whether the borrowed Walkahead number can and may send SMS; clarify with Max. Otherwise an own number or an alphanumeric sender |
+| `RESEND_API_KEY` | Email via Resend                                                                                                                                              |
+| `MAIL_FROM`      | Sender, e.g. `Hops genommen <angebote@…>` (domain must be verified at Resend)                                                                                 |
+| `AGENT_PHONE`    | Number shown on the grower page. Default: the Telnyx number                                                                                                   |
 
-Fehlt ein Key, läuft der jeweilige Kanal im Trockenlauf (siehe Ablauf).
+Without a key, that channel runs as a dry run.
 
-## Was noch fehlt (eure Aufgaben)
+## What's still missing (your tasks)
 
-1. **Migration 0002 live einspielen**, dann deployen.
-2. **Kundenkartei füllen:** 10–15 Demo-Abnehmer mit **eigenen Test-Adressen** über `POST /buyers` anlegen. Brauereien im Umkreis über `GET /buyers/nearby` suchen und mit `POST /buyers/import` übernehmen. Die Open Brewery DB hat keine E-Mails, die müsst ihr per `PATCH` ergänzen.
-3. **Telnyx-Tools:** `createOffer` auf `POST /offers`, `getBids` auf `POST /tools/get-bids` und `acceptBid` auf `POST /tools/accept-bid` als Webhook-Tools anlegen. Prompt ergänzen: Fragt der Anrufer nach Geboten, ruft der Agent `getBids` mit der Anrufernummer auf und liest `text` vor. Will er das beste annehmen, fragt der Agent **ausdrücklich nach** („Wollen Sie wirklich an … zu … verkaufen?“) und ruft erst dann `acceptBid` mit `bestMatchId` auf. Details in `agent/TELNYX.md`.
-4. **Dashboard:** Nur noch Beobachten und Pflegen, keine Freigabe. `GET /offers`, dann `GET /offers/:id` (Matches, Gebote, Postausgang). Dazu eine Seite für die Kartei mit Priorität und Sperrliste, „Brauereien im Umkreis“ und optional „Erneut anfragen“ (`POST /offers/:id/request-bids`).
-5. **Gemini (optional):** Begründungen und Mail-Texte persönlicher machen. Die Regeln in `src/matching.ts` bleiben der Fallback.
-6. **Absicherung:** Die Endpoints sind offen, jeder mit der URL kann Angebote anlegen und die Kartei ändern. Weil Anfragen jetzt automatisch rausgehen, ist der Token vor dem Live-Betrieb Pflicht. Für die Demo okay, danach mindestens ein gemeinsames Token im Header. Die Links `/b/:token` und `/p/:token` sind zufällige UUIDs.
+1. **Apply migration 0002 live**, then deploy.
+2. **Fill the registry:** 10–15 demo buyers with **our own test addresses** via `POST /buyers`. Find nearby breweries via `GET /buyers/nearby` and import with `POST /buyers/import`. Open Brewery DB has no emails, add them via `PATCH`.
+3. **Telnyx tools:** `createOffer` → `POST /offers`, `getBids` → `POST /tools/get-bids`, `acceptBid` → `POST /tools/accept-bid` as webhook tools. Prompt: when the caller asks for bids, call `getBids` with the caller ID and read `text`. To accept the best, the agent **asks explicitly** ("Wollen Sie wirklich an … zu … verkaufen?") and only then calls `acceptBid` with `bestMatchId`. Details in `agent/TELNYX.md`.
+4. **Dashboard:** watch and maintain only, no approval. `GET /offers`, then `GET /offers/:id` (matches, bids, outbox). Plus a registry page with priority and block list, "nearby breweries" and optionally "request again" (`POST /offers/:id/request-bids`).
+5. **Gemini (optional):** more personal reasons and email texts. The rules in `src/matching.ts` stay the fallback.
+6. **Security:** endpoints are open; anyone with the URL can create offers and edit the registry. Since requests now go out automatically, a shared token in a header is mandatory before real use. Fine for the demo. `/b/:token` and `/p/:token` are random UUIDs.
 
-## Nicht anfassen
+## Don't touch
 
-- Die Telefonnummer und die Walkahead-App auf Telnyx. Die Nummer ist nur von Walkahead geliehen (siehe `agent/TELNYX.md`).
-- Auf dem Cloudflare-Account liegen auch andere Projekte von Max. Bitte nur `hopps-platform` und `hopps-db` ändern.
+- The phone number and the Walkahead app on Telnyx. The number is only borrowed from Walkahead (see `agent/TELNYX.md`).
+- The Cloudflare account also hosts other projects of Max. Only change `hopps-platform` and `hopps-db`.

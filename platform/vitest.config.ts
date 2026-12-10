@@ -6,7 +6,7 @@ export default defineConfig({
 	plugins: [
 		cloudflareTest(async () => ({
 			config: true,
-			// Die Tests bekommen die Migrationen als Binding und spielen sie in eine leere lokale D1 ein
+			// Tests get the migrations as a binding and apply them to an empty local D1
 			miniflare: {
 				bindings: {
 					TEST_MIGRATIONS: await readD1Migrations(path.join(import.meta.dirname, "migrations")),

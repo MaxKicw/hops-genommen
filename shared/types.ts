@@ -3,34 +3,34 @@ export type HopOffer = {
 	farmerName: string;
 	farmerPhone: string;
 	region: "Hallertau" | "Spalt" | "Hersbruck" | "Tettnang" | "Elbe-Saale" | string;
-	variety: string; // z. B. "Perle", "Hallertauer Tradition", "Mandarina Bavaria"
+	variety: string; // e.g. "Perle", "Hallertauer Tradition", "Mandarina Bavaria"
 	quantityKg: number;
-	harvestYear: number; // liegt das Jahr in der Zukunft, ist es eine Vertragsanfrage
+	harvestYear: number; // a future year makes it a contract request
 	form: "Dolden" | "Pellets T90" | "Extrakt" | string;
 	priceIdeaEurPerKg?: number;
-	status?: "neu" | "angefragt" | "verkauft"; // setzt der Server
+	status?: "neu" | "angefragt" | "verkauft"; // set by the server
 	createdAt: string; // ISO
 };
 
-// Abnehmer in unserer Kundenkartei
+// Buyer in our registry
 export type BuyerType = "haendler" | "genossenschaft" | "marktplatz" | "brauerei";
 
 export type Buyer = {
 	id: string;
 	name: string;
 	type: BuyerType;
-	email?: string; // ohne E-Mail wird der Abnehmer nicht angeschrieben
+	email?: string; // no email, no request
 	phone?: string;
 	city?: string;
 	country: string;
 	lat?: number;
 	lon?: number;
-	priority: 1 | 2 | 3; // 1 = A-Kunde, wird zuerst angefragt
-	varieties: string[]; // Sorten, die er kauft; leer = alle
+	priority: 1 | 2 | 3; // 1 = A buyer, asked first
+	varieties: string[]; // varieties they buy; empty = all
 	notes?: string;
 	source: "kartei" | "openbrewerydb";
-	externalId?: string; // z. B. ID aus der Open Brewery DB
-	active: boolean; // false = Sperrliste, wird nie angefragt
+	externalId?: string; // e.g. Open Brewery DB ID
+	active: boolean; // false = block list, never asked
 	createdAt: string;
 };
 
@@ -43,8 +43,8 @@ export type BuyerMatch = {
 	country: string;
 	channel: "email" | "marketplace";
 	contact?: string;
-	reason: string; // Begründung für die Auswahl (Regel oder KI)
-	// matched = vorgeschlagen, contacted = angefragt, replied = Gebot da, accepted = Zuschlag, declined = abgesagt
+	reason: string; // why this buyer was picked (rule or AI)
+	// matched = selected, contacted = request sent, replied = bid placed, accepted = won, declined = lost
 	status: "matched" | "contacted" | "replied" | "accepted" | "declined";
 	bidEurPerKg?: number;
 	bidQuantityKg?: number;
@@ -52,7 +52,7 @@ export type BuyerMatch = {
 	bidAt?: string;
 };
 
-// Jede SMS und Mail landet hier, auch im Trockenlauf ohne API-Key
+// Every SMS and email lands here, also in dry run without API key
 export type OutboxMessage = {
 	id: number;
 	offerId?: string;

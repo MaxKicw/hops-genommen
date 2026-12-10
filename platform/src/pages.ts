@@ -1,9 +1,9 @@
 import type { BuyerMatch, HopOffer } from "../../shared/types.ts";
 import { isContractRequest, typeLabel } from "./matching.ts";
 
-// Zwei schlichte Seiten ohne Login, fürs Handy gebaut:
-// /b/:token  Gebotsseite für den Abnehmer (Link aus der Mail)
-// /p/:token  Pflanzer-Ansicht mit allen Geboten (Link aus der SMS)
+// Plain mobile pages without login (UI text is German/English for buyers, German for growers):
+// /b/:token  bid page for the buyer (link from the email)
+// /p/:token  grower page with all bids (link from the SMS)
 
 const esc = (s: unknown) =>
 	(typeof s === "string" ? s : typeof s === "number" ? String(s) : "").replace(
@@ -33,7 +33,7 @@ button{margin-top:16px;width:100%;padding:14px;font:inherit;font-weight:700;colo
 .tag{display:inline-block;background:#e4eedc;border-radius:6px;padding:1px 8px;font-size:15px}
 </style></head><body>${body}</body></html>`;
 
-// Die Preisidee des Pflanzers sehen Abnehmer nicht, sonst bieten alle genau diesen Preis
+// Buyers never see the grower's price idea, otherwise everyone bids exactly that
 function offerFacts(o: HopOffer, lang: "de" | "en", showPriceIdea = false) {
 	const t =
 		lang === "de"
@@ -142,7 +142,7 @@ ${flash ? `<div class="card best">${esc(flash)}</div>` : ""}
 	);
 }
 
-// Zwischenschritt, damit niemand aus Versehen verkauft
+// Extra step so nobody sells by accident
 export function confirmPage(o: HopOffer, m: BuyerMatch, token: string) {
 	const qty = kg(m.bidQuantityKg ?? o.quantityKg, "de");
 	return page(

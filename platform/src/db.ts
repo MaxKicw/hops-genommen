@@ -1,6 +1,6 @@
 import type { Buyer, BuyerMatch, BuyerType, HopOffer, OutboxMessage } from "../../shared/types.ts";
 
-// Zeilen, wie sie in D1 stehen (snake_case), und die Umwandlung in die gemeinsamen Typen
+// Rows as stored in D1 (snake_case) and their mapping to the shared types
 
 export type OfferRow = {
 	id: string;
@@ -104,7 +104,7 @@ export const toBuyer = (r: BuyerRow): Buyer => ({
 	createdAt: r.created_at,
 });
 
-// Der Link-Token bleibt intern, er gehört nicht ins Dashboard
+// The link token stays internal, it doesn't belong in the dashboard
 export const toMatch = (r: MatchRow): BuyerMatch => ({
 	id: String(r.id),
 	offerId: r.offer_id,
@@ -134,7 +134,7 @@ export const toMessage = (r: MessageRow): OutboxMessage => ({
 	createdAt: r.created_at,
 });
 
-// Telefonnummern einheitlich als +49…, damit der Agent Angebote per Anrufernummer findet
+// Phone numbers as +49… so the agent finds offers by caller ID
 export function normalizePhone(raw: string): string {
 	const cleaned = raw.replace(/[^\d+]/g, "");
 	if (cleaned.startsWith("+")) return cleaned;

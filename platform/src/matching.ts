@@ -1,6 +1,6 @@
 import type { Buyer, HopOffer } from "../../shared/types.ts";
 
-// Grobe Mittelpunkte der deutschen Anbaugebiete, für Entfernungen und die Brauereisuche im Umkreis
+// Rough centers of German hop regions, for distances and the nearby brewery search
 export const REGION_COORDS: Record<string, [lat: number, lon: number]> = {
 	Hallertau: [48.63, 11.78],
 	Spalt: [49.17, 10.93],
@@ -35,11 +35,11 @@ const PRIORITY_LABEL = { 1: "A-Kunde", 2: "B-Kunde", 3: "C-Kunde" } as const;
 export type RankedBuyer = { buyer: Buyer; reason: string; distanceKm?: number };
 
 /**
- * Wählt Abnehmer aus der Kartei aus. Regeln, bewusst einfach:
- * 1. nur aktive Abnehmer, die die Sorte kaufen (leere Sortenliste = alle Sorten)
- * 2. Priorität zuerst (A vor B vor C)
- * 3. bei gleicher Priorität: wer die Sorte ausdrücklich führt, dann die kürzere Entfernung
- * Gemini kann später die Begründung schreiben oder die Reihenfolge verfeinern.
+ * Picks buyers from the registry. Deliberately simple rules:
+ * 1. only active buyers who take the variety (empty variety list = all varieties)
+ * 2. priority first (A before B before C)
+ * 3. same priority: explicit variety match, then shorter distance
+ * Gemini can later write the reason or refine the order.
  */
 export function rankBuyers(offer: HopOffer, buyers: Buyer[], limit = 5): RankedBuyer[] {
 	const variety = offer.variety.trim().toLowerCase();
@@ -76,6 +76,6 @@ export function rankBuyers(offer: HopOffer, buyers: Buyer[], limit = 5): RankedB
 		}));
 }
 
-// Liegt das Erntejahr in der Zukunft, fragen wir einen Vertrag an, kein Spotgeschäft
+// A future harvest year means a contract request, not a spot sale
 export const isContractRequest = (offer: HopOffer, now = new Date()) =>
 	offer.harvestYear > now.getFullYear();

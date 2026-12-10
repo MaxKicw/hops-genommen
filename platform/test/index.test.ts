@@ -114,7 +114,7 @@ describe("Ablauf: Anruf → automatische Anfrage → Gebote → Zuschlag", () =>
 	let offer: HopOffer & { farmerUrl: string; contacted: number; skipped: { buyerName: string }[] };
 
 	beforeAll(async () => {
-		// Kartei: A-Kunde mit Perle, B-Kunden für alle Sorten, Brauerei ohne Mail, unpassender und gesperrter Abnehmer
+		// Registry: A buyer for Perle, B buyers for all varieties, brewery without email, non-matching and blocked buyer
 		await post("/buyers", {
 			name: "Genossenschaft Test",
 			type: "genossenschaft",
@@ -178,7 +178,7 @@ describe("Ablauf: Anruf → automatische Anfrage → Gebote → Zuschlag", () =>
 	it("fragt direkt nach dem Anruf automatisch an, ohne Freigabe", async () => {
 		expect(offer.farmerPhone).toBe("+491701234567");
 		expect(offer.status).toBe("angefragt");
-		expect(offer.contacted).toBe(4); // inkl. "Test-Händler" aus dem Kartei-Test
+		expect(offer.contacted).toBe(4); // incl. "Test-Händler" from the registry test
 		expect(offer.skipped.map((s) => s.buyerName)).toEqual(["Brauerei ohne Mail"]);
 
 		const { matches, messages } = await details();
@@ -204,8 +204,8 @@ describe("Ablauf: Anruf → automatische Anfrage → Gebote → Zuschlag", () =>
 		expect(page.status).toBe(200);
 		const pageHtml = await page.text();
 		expect(pageHtml).toContain("Perle");
-		expect(pageHtml).not.toContain("1701234567"); // Telefonnummer des Pflanzers bleibt privat
-		expect(pageHtml).not.toContain("Preisidee"); // kein Anker für die Gebote
+		expect(pageHtml).not.toContain("1701234567"); // grower's phone stays private
+		expect(pageHtml).not.toContain("Preisidee"); // no anchor for bids
 
 		const res = await placeBid(l1!, "bidEurPerKg=3%2C10&bidQuantityKg=2000&bidNote=Abholung+KW+2");
 		expect(res.status).toBe(200);
@@ -256,7 +256,7 @@ describe("Ablauf: Anruf → automatische Anfrage → Gebote → Zuschlag", () =>
 		const confirm = await call(`${farmerPath()}/accept?m=${best.id}`);
 		expect(confirm.status).toBe(200);
 		expect(await confirm.text()).toContain("Wirklich verkaufen?");
-		expect((await details()).offer.status).toBe("angefragt"); // Bestätigungsseite allein verkauft nichts
+		expect((await details()).offer.status).toBe("angefragt"); // confirmation page alone sells nothing
 
 		const res = await call(`${farmerPath()}/accept`, {
 			method: "POST",
@@ -278,7 +278,7 @@ describe("Ablauf: Anruf → automatische Anfrage → Gebote → Zuschlag", () =>
 
 		const mails = messages.filter((m) => m.channel === "email");
 		const zuschlag = mails.find((m) => m.subject?.startsWith("Zuschlag"))!;
-		expect(zuschlag.body).toContain("+491701234567"); // Gewinner bekommt den Kontakt für die Abwicklung
+		expect(zuschlag.body).toContain("+491701234567"); // winner gets the contact for fulfilment
 		expect(mails.filter((m) => m.subject?.startsWith("Vergeben"))).toHaveLength(1);
 		expect(messages.at(-1)!.body).toContain("Verkauft!");
 	});

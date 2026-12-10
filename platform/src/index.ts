@@ -16,8 +16,8 @@ import { isContractRequest, rankBuyers, regionCoords, typeLabel } from "./matchi
 import { readConfig, sendMail, sendSms } from "./notify.ts";
 import { bidPage, confirmPage, eur, farmerPage } from "./pages.ts";
 
-// Ablauf: Anruf → createOffer → Anfragen gehen automatisch an 3–5 Abnehmer aus der Kartei → SMS an den Pflanzer
-// → Gebote kommen über den Link aus der Mail → SMS je Gebot → Pflanzer nimmt eins an (Zuschlag) → Mails an alle Bieter
+// Flow: call → createOffer → requests go out automatically to 3–5 buyers from the registry → SMS to grower
+// → bids come in via the email link → SMS per bid → grower accepts one → emails to all bidders. See docs/FLOW.md
 
 const CORS = {
 	"access-control-allow-origin": "*",
@@ -44,7 +44,7 @@ async function readBody(req: Request): Promise<Record<string, unknown> | null> {
 	return body && typeof body === "object" ? (body as Record<string, unknown>) : null;
 }
 
-// Werte aus Formularen und JSON sicher in Text umwandeln
+// Safely turn form and JSON values into text
 const text = (v: unknown): string =>
 	typeof v === "string" ? v : typeof v === "number" || typeof v === "boolean" ? String(v) : "";
 
@@ -54,7 +54,7 @@ const toNumber = (v: unknown) => {
 	return Number.isFinite(n) ? n : NaN;
 };
 
-// ---------- Daten laden ----------
+// ---------- Loading data ----------
 
 const getOffer = async (id: string) =>
 	db().prepare("SELECT * FROM offers WHERE id = ?").bind(id).first<OfferRow>();
@@ -77,7 +77,7 @@ const farmerUrl = (origin: string, o: OfferRow) => `${origin}/p/${o.farmer_token
 const offerLine = (o: HopOffer) =>
 	`${o.quantityKg.toLocaleString("de-DE")} kg ${o.variety}, Ernte ${o.harvestYear}, ${o.form}`;
 
-// ---------- Angebot anlegen (Tool-Call createOffer vom Telnyx-Assistant) ----------
+// ---------- Create offer (tool call createOffer from the Telnyx assistant) ----------
 
 async function createOffer(req: Request, origin: string): Promise<Response> {
 	const b = await readBody(req);
@@ -127,7 +127,7 @@ async function createOffer(req: Request, origin: string): Promise<Response> {
 		.bind(...Object.values(row))
 		.run();
 
-	// Anfragen gehen sofort raus, ohne Freigabe. Freigegeben wird erst der Verkauf (Zuschlag).
+	// Requests go out right away, no approval. Only the sale needs approval (acceptance).
 	const offer = toOffer(row);
 	const { contacted, skipped } = await requestBids(row, origin);
 
@@ -151,7 +151,7 @@ async function createOffer(req: Request, origin: string): Promise<Response> {
 	);
 }
 
-// ---------- Abnehmer vorschlagen (aus der Kartei, nach Priorität) ----------
+// ---------- Select buyers (from the registry, by priority) ----------
 
 async function proposeBuyers(offer: HopOffer): Promise<number> {
 	const existing = await getMatches(offer.id);
@@ -190,7 +190,7 @@ async function proposeBuyers(offer: HopOffer): Promise<number> {
 	return ranked.length;
 }
 
-// ---------- Gebote einholen: automatisch nach dem Anruf, oder erneut nach Änderung der Kartei ----------
+// ---------- Request bids: automatically after the call, or again after registry changes ----------
 
 async function requestBids(offerRow: OfferRow, origin: string) {
 	const offer = toOffer(offerRow);
@@ -222,7 +222,7 @@ async function requestBids(offerRow: OfferRow, origin: string) {
 	return { contacted: sendable.length, skipped };
 }
 
-// ---------- Zuschlag: der Pflanzer nimmt ein Gebot an. Das ist die einzige Freigabe ----------
+// ---------- Acceptance: the grower accepts a bid. This is the only approval ----------
 
 type AcceptResult = { ok: true; text: string } | { ok: false; status: number; text: string };
 
@@ -253,7 +253,7 @@ async function acceptBid(o: OfferRow, matchId: string, origin: string): Promise<
 	const price = eur(win.bid_eur_per_kg);
 	const qty = (win.bid_quantity_kg ?? o.quantity_kg).toLocaleString("de-DE");
 
-	// Gewinner: bekommt jetzt die Kontaktdaten des Pflanzers für die Abwicklung
+	// Winner: now gets the grower's contact for fulfilment
 	if (win.contact) {
 		const en = win.country !== "Germany";
 		await sendMail(db(), cfg(), {
@@ -268,7 +268,7 @@ async function acceptBid(o: OfferRow, matchId: string, origin: string): Promise<
 		});
 	}
 
-	// Alle anderen Bieter: freundliche Absage
+	// All other bidders: polite decline
 	for (const m of losers.filter((m) => m.contact)) {
 		const en = m.country !== "Germany";
 		await sendMail(db(), cfg(), {
@@ -296,7 +296,7 @@ async function acceptBid(o: OfferRow, matchId: string, origin: string): Promise<
 	};
 }
 
-// ---------- Gebotsseite für Abnehmer ----------
+// ---------- Bid page for buyers ----------
 
 async function bid(req: Request, token: string, origin: string): Promise<Response> {
 	const m = await db()
@@ -308,7 +308,7 @@ async function bid(req: Request, token: string, origin: string): Promise<Respons
 	const lang = m.country === "Germany" ? "de" : "en";
 	const wantsJson = (req.headers.get("accept") ?? "").includes("application/json");
 
-	// Nach dem Zuschlag sind keine Gebote mehr möglich
+	// No more bids after acceptance
 	if (o.status === "verkauft" || m.status === "declined") {
 		const closed =
 			m.status === "accepted"
@@ -367,7 +367,7 @@ async function bid(req: Request, token: string, origin: string): Promise<Respons
 	return html(bidPage(toOffer(o), toMatch(updated), lang, thanks));
 }
 
-// ---------- Tool-Call getBids: der Pflanzer ruft an und fragt nach seinen Geboten ----------
+// ---------- Tool call getBids: the grower calls and asks for bids ----------
 
 async function getBidsForPhone(req: Request): Promise<Response> {
 	const b = await readBody(req);
@@ -401,7 +401,7 @@ async function getBidsForPhone(req: Request): Promise<Response> {
 			offerId: o.id,
 			text,
 			sold: Boolean(sold),
-			// Für den Tool-Call acceptBid: die ID des besten Gebots
+			// For the acceptBid tool call: ID of the best bid
 			bestMatchId: !sold && best ? String(best.id) : undefined,
 			bids: bids.map(toMatch),
 		});
@@ -409,7 +409,7 @@ async function getBidsForPhone(req: Request): Promise<Response> {
 	return json({ text: result.map((r) => r.text).join(" "), offers: result });
 }
 
-// ---------- Tool-Call acceptBid: der Pflanzer nimmt am Telefon ein Gebot an ----------
+// ---------- Tool call acceptBid: the grower accepts a bid by phone ----------
 
 async function acceptBidByPhone(req: Request, origin: string): Promise<Response> {
 	const b = await readBody(req);
@@ -420,14 +420,14 @@ async function acceptBidByPhone(req: Request, origin: string): Promise<Response>
 		.bind(Number(text(b.matchId)))
 		.first<MatchRow>();
 	const o = m && (await getOffer(m.offer_id));
-	// Nur der Pflanzer selbst (gleiche Nummer) darf sein Gebot annehmen
+	// Only the grower (same number) may accept
 	if (!m || !o || o.farmer_phone !== normalizePhone(text(b.farmerPhone)))
 		return json({ text: "Dieses Gebot habe ich unter Ihrer Nummer nicht gefunden." }, 404);
 	const r = await acceptBid(o, String(m.id), origin);
 	return json({ text: r.text }, r.ok ? 200 : r.status);
 }
 
-// ---------- Kundenkartei ----------
+// ---------- Buyer registry ----------
 
 function buyerFields(b: Record<string, unknown>, partial: boolean) {
 	const out: Record<string, unknown> = {};
@@ -485,7 +485,7 @@ async function buyersRoute(req: Request, url: URL, parts: string[]): Promise<Res
 		return json(await insertBuyer({ source: "kartei", ...out }), 201);
 	}
 
-	// GET /buyers/nearby?region=Hallertau&limit=20 – Brauereien im Umkreis aus der Open Brewery DB
+	// GET /buyers/nearby?region=Hallertau&limit=20 – nearby breweries from Open Brewery DB
 	if (parts[1] === "nearby" && req.method === "GET") {
 		const region = url.searchParams.get("region") ?? "Hallertau";
 		const limit = Math.min(Number(url.searchParams.get("limit") ?? 20) || 20, 40);
@@ -494,7 +494,7 @@ async function buyersRoute(req: Request, url: URL, parts: string[]): Promise<Res
 		return json(list.map((b) => ({ ...b, inKartei: inKartei.has(b.openBreweryId) })));
 	}
 
-	// POST /buyers/import { openBreweryId } – Brauerei in die Kartei übernehmen
+	// POST /buyers/import { openBreweryId } – import brewery into the registry
 	if (parts[1] === "import" && req.method === "POST") {
 		const b = await readBody(req);
 		const id = b?.openBreweryId ? text(b.openBreweryId) : "";
@@ -518,7 +518,7 @@ async function buyersRoute(req: Request, url: URL, parts: string[]): Promise<Res
 		);
 	}
 
-	// PATCH /buyers/:id – Priorität, E-Mail, Sorten usw. ändern
+	// PATCH /buyers/:id – change priority, email, varieties etc.
 	if (parts.length === 2 && req.method === "PATCH") {
 		const b = await readBody(req);
 		if (!b) return json({ error: "invalid body" }, 400);
@@ -554,7 +554,7 @@ export default {
 		if (pathname === "/") return new Response("hopps-platform ok");
 
 		try {
-			// Angebote
+			// Offers
 			if (pathname === "/offers" && M === "POST") return await createOffer(req, origin);
 			if (pathname === "/offers" && M === "GET") {
 				const { results } = await db()
@@ -581,20 +581,20 @@ export default {
 					});
 				}
 				if (action === "matches" && M === "GET") return json((await getMatches(o.id)).map(toMatch));
-				// Erneut Gebote einholen, z. B. nachdem die Kartei ergänzt wurde. Niemand wird doppelt angefragt
+				// Request again, e.g. after adding buyers. Nobody is asked twice
 				if (action === "request-bids" && M === "POST") return json(await requestBids(o, origin));
 			}
 
-			// Voice-Agent: Gebote vorlesen und annehmen
+			// Voice agent: read and accept bids
 			if (pathname === "/tools/get-bids" && M === "POST") return await getBidsForPhone(req);
 			if (pathname === "/tools/accept-bid" && M === "POST")
 				return await acceptBidByPhone(req, origin);
 
-			// Gebotsseite (Abnehmer)
+			// Bid page (buyer)
 			if (parts[0] === "b" && parts[1] && (M === "GET" || M === "POST"))
 				return await bid(req, parts[1], origin);
 
-			// Pflanzer-Ansicht: /p/:token, Zuschlag über /p/:token/accept
+			// Grower page: /p/:token, acceptance via /p/:token/accept
 			if (parts[0] === "p" && parts[1]) {
 				const o = await db()
 					.prepare("SELECT * FROM offers WHERE farmer_token = ?")
@@ -630,10 +630,10 @@ export default {
 				}
 			}
 
-			// Kundenkartei
+			// Buyer registry
 			if (parts[0] === "buyers") return await buyersRoute(req, url, parts);
 
-			// Postausgang (SMS und Mails) fürs Dashboard
+			// Outbox (SMS and email) for the dashboard
 			if (pathname === "/messages" && M === "GET") {
 				const offerId = url.searchParams.get("offerId");
 				const stmt = offerId

@@ -1,25 +1,25 @@
-# Telnyx-Setup (Telefon-Team)
+# Telnyx setup (phone team)
 
-## Stand (10.12.2026)
-- **Nummer:** +49 89 41629441 (Telnyx-ID `3099618097183589706`)
-- **Zugeordnet an:** TeXML-App `3111779911665190490` des AI Assistants
-- **Assistant:** `hopps-hopfenmakler` (`assistant-36eb4dae-f256-433c-bfe9-5b6822ad47c0`), Modell Kimi-K2.6, Stimme Viktoria (de-DE)
-- **Transcription:** `deepgram/flux`, Sprache Deutsch, Keyterm Boost: Hallertau, Perle, Herkules, Hallertauer Tradition, Mandarina Bavaria, Zentner, Dolden, Pellets, Hopfen, Spalt, Tettnang, Hersbruck
-- **Prompt:** fragt Namen nach, lässt notfalls buchstabieren, bleibt nicht hängen; 1 Zentner = 50 kg
+## Status (2026-12-10)
+- **Number:** +49 89 41629441 (Telnyx ID `3099618097183589706`)
+- **Assigned to:** TeXML app `3111779911665190490` of the AI Assistant
+- **Assistant:** `hopps-hopfenmakler` (`assistant-36eb4dae-f256-433c-bfe9-5b6822ad47c0`), model Kimi-K2.6, voice Viktoria (de-DE)
+- **Transcription:** `deepgram/flux`, language German, keyterm boost: Hallertau, Perle, Herkules, Hallertauer Tradition, Mandarina Bavaria, Zentner, Dolden, Pellets, Hopfen, Spalt, Tettnang, Hersbruck
+- **Prompt (German):** asks for the name again, lets the caller spell it if needed, doesn't get stuck; 1 Zentner = 50 kg
 
-## Offen
-- Aufzeichnung aus oder Ansage am Anfang (aktuell an, mp3)
-- Webhook-Tool `createOffer` im Portal anlegen (URL siehe Backend unten), dann im Prompt nach der Bestätigung aufrufen lassen
-- Webhook-Tool `getBids` anlegen: `POST /tools/get-bids` mit `{ "farmerPhone": "<Anrufernummer>" }`. Fragt der Anrufer „Gibt es schon Gebote?“, ruft der Agent das Tool auf und liest das Feld `text` vor
-- Webhook-Tool `acceptBid` anlegen: `POST /tools/accept-bid` mit `{ "farmerPhone": "<Anrufernummer>", "matchId": "<bestMatchId aus getBids>" }`. Vorher im Gespräch ausdrücklich bestätigen lassen, Preis und Käufer nennen. Erst das ist der Verkauf
-- SMS: Kann und darf die geliehene Nummer SMS senden? Sonst eigener SMS-Absender (siehe `platform/README.md`, Secrets)
+## Open
+- Recording off, or an announcement at the start (currently on, mp3)
+- Create webhook tool `createOffer` in the portal (URL see backend below), call it in the prompt after confirmation
+- Create webhook tool `getBids`: `POST /tools/get-bids` with `{ "farmerPhone": "<caller ID>" }`. When the caller asks "Gibt es schon Gebote?", the agent calls the tool and reads out the `text` field
+- Create webhook tool `acceptBid`: `POST /tools/accept-bid` with `{ "farmerPhone": "<caller ID>", "matchId": "<bestMatchId from getBids>" }`. Before calling it, the agent names buyer and price and asks for explicit confirmation. This call is the sale
+- SMS: can and may the borrowed number send SMS? Otherwise a separate SMS sender (see `platform/README.md`, secrets)
 
-## Nummer zurück an Walkahead
-Die Nummer ist von Walkahead geliehen, nicht freigeben, nicht kündigen.
-1. Nummer `3099618097183589706` wieder auf `connection_id` `3098021857421428387` (`walkahead-pstn`)
-2. In Walkahead (Mandant b2c) `pstnInbound` und `pstnOutbound` wieder an
-3. Danach Assistant löschen; die TeXML-App `3111779911665190490` separat im Portal löschen
+## Returning the number to Walkahead
+The number is borrowed from Walkahead: do not release it, do not cancel it.
+1. Set number `3099618097183589706` back to `connection_id` `3098021857421428387` (`walkahead-pstn`)
+2. In Walkahead (tenant b2c) re-enable `pstnInbound` and `pstnOutbound`
+3. Then delete the assistant; delete the TeXML app `3111779911665190490` separately in the portal
 
 ## Backend
-- Live: https://hopps-platform.winter-cloud-bb07.workers.dev (Worker `hopps-platform`, D1 `hopps-db` = `5bfc2217-d068-4435-9655-ee7dde3e1317`)
-- Tool `createOffer`: `POST /offers` mit JSON `farmerName, farmerPhone, region, variety, quantityKg, harvestYear, form, priceIdeaEurPerKg?`
+- Live: https://hopps-platform.winter-cloud-bb07.workers.dev (worker `hopps-platform`, D1 `hopps-db` = `5bfc2217-d068-4435-9655-ee7dde3e1317`)
+- Tool `createOffer`: `POST /offers` with JSON `farmerName, farmerPhone, region, variety, quantityKg, harvestYear, form, priceIdeaEurPerKg?`
