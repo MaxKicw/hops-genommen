@@ -15,3 +15,7 @@ Die Nummer ist von Walkahead geliehen, nicht freigeben, nicht kündigen.
 1. Nummer `3099618097183589706` wieder auf `connection_id` `3098021857421428387` (`walkahead-pstn`)
 2. In Walkahead (Mandant b2c) `pstnInbound` und `pstnOutbound` wieder an
 3. Danach Assistant löschen; die TeXML-App `3111779911665190490` separat im Portal löschen
+
+## Backend
+- Live: https://hopps-platform.winter-cloud-bb07.workers.dev (Worker `hopps-platform`, D1 `hopps-db` = `5bfc2217-d068-4435-9655-ee7dde3e1317`)
+- Tool `createOffer`: `POST /offers` mit JSON `farmerName, farmerPhone, region, variety, quantityKg, harvestYear, form, priceIdeaEurPerKg?`
