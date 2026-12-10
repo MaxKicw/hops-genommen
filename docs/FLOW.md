@@ -31,7 +31,7 @@ What the offer needs. **How** the agent asks for it: [Phone agent: call flows](#
 | `region` | yes | Asked as farm location | Agent maps the village to the region (Wolnzach → Hallertau) |
 | `variety` | yes | Asked | One offer per variety |
 | `quantityKg` | yes | Asked as quantity **without a buyer** | In kg. 1 Zentner = 50 kg |
-| `harvestYear` | yes | Asked | **A future year makes it a contract request** |
+| `harvestYear` | yes | Asked | Plain field (contract requests were dropped, see HANDOVER 3.5) |
 | `alphaPercent` | no | Asked, optional | Most important quality value. Don't push |
 | `priceIdeaEurPerKg` | no | Asked, optional | **Grower only**, never shown to buyers |
 | `form` | no | Not asked | Default "Rohhopfen" [Assumption, check in BizDev calls] |
@@ -49,7 +49,7 @@ What the offer needs. **How** the agent asks for it: [Phone agent: call flows](#
 
 **Buyers without email** (e.g. freshly imported breweries) are selected and reported as "skipped", not contacted.
 
-**The buyer email contains** variety, quantity, harvest year, form, alpha acid if known, region, "contract request" if applicable, and the personal bid link. **It does not contain** the grower's name, phone or price idea.
+**The buyer email contains** variety, quantity, harvest year, form, alpha acid if known, town and region, organic and origin seal if stated, the validity date, and the personal bid link. **It does not contain** the grower's name, phone or price idea.
 
 **SMS to the grower** (German, as sent): "Danke! Wir haben [quantity variety, harvest, form]. [N] Abnehmer sind angefragt, jedes Gebot kommt per SMS. Verkauft wird erst, wenn Sie ein Gebot annehmen. Alle Gebote: [link]"
 
@@ -126,15 +126,17 @@ flowchart TD
 | # | Agent says (German) | Fills | If … |
 |---|---|---|---|
 | 1 | „Grüß Gott, hier ist Hops genommen. Wir holen für Ihren Hopfen Gebote bei mehreren Abnehmern ein. Wie ist Ihr Name?“ | `farmerName` | Unclear → let them spell it |
-| 2 | „Wo ist Ihr Hof?“ | `region` | Village unknown → „In welchem Anbaugebiet liegt das?“ |
+| 2 | „Wo ist Ihr Hof?“ | `city`, `region` | Village unknown → „In welchem Anbaugebiet liegt das?“ Town known from `getBids` → skip |
 | 3 | „Welche Sorte möchten Sie anbieten?“ | `variety` | Several varieties → do 3–7 per variety, one offer each |
 | 4 | „Wie viel davon haben Sie noch ohne Abnehmer?“ | `quantityKg` | Zentner → × 50 kg. „Das ist im Vertrag“ → see below. „Ein Teil“ → „Wie viel ist noch ohne Abnehmer?“ |
-| 5 | „Aus welcher Ernte ist der Hopfen?“ | `harvestYear` | Future year → „Dann fragen wir einen Abnahmevertrag für [Jahr] an.“ |
+| 5 | „Aus welcher Ernte ist der Hopfen?“ | `harvestYear` | |
 | 6 | „Kennen Sie den Alphawert?“ | `alphaPercent` | „Nein“ → fine, move on |
 | 7 | „Haben Sie eine Preisvorstellung? Die sehen nur Sie, nicht die Abnehmer.“ | `priceIdeaEurPerKg` | „Nein“ → fine, move on |
-| 8 | „Ich fasse zusammen: [Menge] [Sorte] aus der Ernte [Jahr], noch ohne Abnehmer, Hof in [Ort]. Stimmt das so?“ | – | Correction → fix that field, summarize again |
-| 9 | *(calls `createOffer`)* | – | Error → „Da ist etwas schiefgegangen, wir melden uns.“ |
-| 10 | „Danke! Wir fragen jetzt Abnehmer an. Jedes Gebot bekommen Sie per SMS. Verkauft wird erst, wenn Sie ein Gebot annehmen.“ | – | – |
+| 8 | „Möchten Sie noch mehr zu Ihrem Hopfen angeben, zum Beispiel Form, Bio oder ein Herkunftssiegel? Sonst ist das Angebot vierzehn Tage online.“ | – | „Ja“ → ask form, organic, origin seal, validity, one at a time. „Nein“ → defaults (Rohhopfen, not stated, 14 days) |
+| 8a–d | Form · „Ist der Hopfen Bio-zertifiziert?“ · „Hat er ein Herkunftssiegel, z. B. Hallertau g.g.A.?“ · „Wie lange soll das Angebot gelten? Standard sind vierzehn Tage.“ | `form`, `organic`, `originSeal`, `validDays` | Only after „Ja“ in step 8 |
+| 9 | „Ich fasse zusammen: [Menge] [Sorte] aus der Ernte [Jahr], noch ohne Abnehmer, Hof in [Ort] (+ details if given). Stimmt das so?“ | – | Correction → fix that field, summarize again |
+| 10 | *(calls `createOffer`)* | – | Error → „Da ist etwas schiefgegangen, wir melden uns.“ |
+| 11 | „Danke! Wir fragen jetzt Abnehmer an. Jedes Gebot bekommen Sie per SMS. Verkauft wird erst, wenn Sie ein Gebot annehmen.“ | – | – |
 
 **Under contract** („Die gehen an die HVG“): „Dann ist der Hopfen ja schon verkauft. Wir holen nur Gebote für Hopfen ohne Abnehmer ein. Rufen Sie gern wieder an, wenn Sie freie Ware haben.“ No `createOffer` (or `uncontracted: false`, the backend then creates nothing).
 

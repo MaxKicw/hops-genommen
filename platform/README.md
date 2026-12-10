@@ -21,7 +21,13 @@ Backend of Hops genommen: a Cloudflare Worker (TypeScript) with a D1 database. I
    - The grower gets "Verkauft!" with the buyer's contact (WhatsApp or SMS).
    - Further bids and a second acceptance are blocked.
 
-A future `harvestYear` turns the request into a "Vertragsanfrage" in emails and pages.
+The winning buyer's email and bid page show the farm's name, town and phone, the purchase total and the 5 % commission the buyer pays (`COMMISSION_RATE` in `src/flow.ts`). Losing buyers never see the farm.
+
+**Validity:** an offer is open until `valid_until` (default 14 days, `validDays` 1–90). After that a daily cron (03:00 UTC, `scheduled()` in `src/index.ts`) and a check on every request set it to `abgelaufen`. The grower can extend (+14 days), withdraw (`zurueckgezogen`) and relist (again 14 days, bids are kept) on their page (`POST /p/:token/extend|withdraw|relist`); the dashboard uses `POST /offers/:id/extend|withdraw|relist` (token). Bid links of closed offers show "nicht mehr verfügbar", and accepting needs an open offer.
+
+**Web form:** `GET/POST /p/:token/new` lets a grower post another offer from their link. Name, phone, region and town come from the profile (`farmers.city`, set from the last call). Same rules as `POST /offers`, `source = web`, live right away (no draft).
+
+**Price range for buyers:** the bid page shows an estimated low–high range from the Verband market report, never the price idea. Base table and markups (T90 +15 %, extract +40 %, organic +30 %, −20 % per year of crop age) are in `src/prices.ts`; update the table when a new report appears.
 
 **Selection rules** (`src/matching.ts`): active buyers who take the variety (empty list = all varieties). Sorted by priority (1 = A), then explicit variety, then distance to the region. Max 5. Nobody is asked twice.
 

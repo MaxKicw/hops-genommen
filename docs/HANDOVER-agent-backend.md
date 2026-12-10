@@ -1,5 +1,13 @@
 # Handover: agent and backend changes from the prototype review
 
+> **Implemented 2026-12-10** on branch `feat/dashboard-handover` (on top of issue #5). Differences from this document:
+> - **Phone questions:** Elias' short script (issue #5) stays. The town comes from „Wo ist Ihr Hof?“. At the end the agent offers to add details; only then it asks form, organic, origin seal and validity. Decided by Max.
+> - **Alpha field** is `alphaPercent` (already live from issue #5), not `alphaAcidPct`.
+> - **Organic / origin seal** are optional: not asked = not stated (not "no").
+> - **Extend / withdraw / relist** are on the grower's secret link (`POST /p/:token/...`) and in the token API (`POST /offers/:id/...`), not on `/offers/:token`, because `/offers/:id` is the protected API.
+> - **`source`** already existed (`phone`, `whatsapp`, `api`); `web` was added.
+> - **Not done:** agent tools for extend/withdraw (optional in 2.), blending our own accepted bids into the range, the alpha table (Alphatabelle) beyond 25 €/kg alpha.
+
 Status: 2026-12-10, decided by Vera. Price range source (Verband report PDF) and match reasons in the team dashboard are confirmed. Basis: PR #2 (`docs/FLOW.md`, `agent/TELNYX.md`, `platform/`) compared with the clickable prototype (https://claude.ai/artifact/DhHiKof6WTz2RCiM1gAZcg).
 
 ## 1. What the phone agent asks today

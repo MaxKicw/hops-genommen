@@ -13,7 +13,7 @@ Markers: **[n]** = source at the end, mostly trade press or associations: intere
 1. **The market is oversupplied, not undersupplied.** Trader and brewer stocks are full; spot prices in 2025 were partly around 1 €/kg, below production cost [1, 2, 6]. Finding more buyers does not create demand.
 2. **2026 has almost no free hops.** The heat cut the harvest hard; the German growers' association says no spot hops are left in the Hallertau [3]. "More and more hops without a contract" is true for **2027 and 2028**, when contract coverage drops to 69 % and 51 % [3], not for this harvest.
 3. **The normal case:** the grower has a forward contract with a trader or the cooperative (HVG). Anything beyond it goes as spot to the same circle of buyers [1]. We found no evidence of growers selling directly to breweries.
-4. **Our angle:** not "direct to breweries" but **"one call, several bids"**. The grower reports once by phone what is unsold now or uncontracted later. We collect bids from several buyers: traders, HVG, spot marketplaces and, for niche varieties, craft breweries. We complement the normal case instead of fighting it.
+4. **Our angle:** not "direct to breweries" but **"one call, several bids"**. The grower reports once by phone what is unsold now. We collect bids from several buyers: traders, HVG, spot marketplaces and, for niche varieties, craft breweries. We complement the normal case instead of fighting it.
 5. **Voice stays the entry channel**, because hops are traded by phone today [Assumption]. **Decision 2026-12-10:** WhatsApp is the grower's follow-up channel (confirmation, bids, acceptance), SMS the fallback. Reporting by WhatsApp chat works too, but the call stays the pitch.
 
 ---
@@ -136,7 +136,7 @@ The price idea is hidden from buyers because otherwise everyone bids exactly tha
 | FR-11 | **Acceptance** by the grower (page with confirmation, or `acceptBid` by phone). Then: award email with contact to the buyer, decline to the others, SMS to the grower, no more bids | Must | ✅ Backend, `acceptBid` tool open |
 | FR-12 | Agent reads bids on the phone (`getBids` by caller ID) | Should | ✅ Backend, tool open |
 | FR-13 | Outbox: every SMS and email visible, also in dry run | Should | ✅ API |
-| FR-14 | Future harvest year = "Vertragsanfrage" in emails and pages | Could | ✅ |
+| FR-14 | ~~Future harvest year = "Vertragsanfrage"~~ dropped 2026-12-10 (HANDOVER 3.5) | – | removed |
 | FR-15 | Block list via `active: false` | Could | ✅ API |
 | FR-16 | Marketplace listing (Lupulin Exchange) | Mock | open |
 | – | Accept by SMS reply, contracts, certificate, payment | Won't | – |

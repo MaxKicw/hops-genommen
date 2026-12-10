@@ -40,7 +40,7 @@ No form, no app, one call (or one WhatsApp):
 3. **Collect bids:** every bid goes to the grower by WhatsApp (SMS as fallback) with an "Annehmen" button. They see all bids on a mobile page, type GEBOTE in WhatsApp, or call and the agent reads them out.
 4. **Accept:** the only approval is the sale. The grower accepts one bid on their page, in WhatsApp (with a "Wirklich verkaufen?" step) or by phone. The buyer gets the grower's contact for fulfilment, everyone else a decline.
 
-A future harvest year automatically turns the offer into a **contract request** for 2027 or 2028.
+An offer is open for 14 days (the grower can extend, withdraw or relist it). The buyer pays hops genommen 5 % of the purchase sum; the grower pays nothing. Growers can also post offers on a web form. Decisions: [`docs/HANDOVER-agent-backend.md`](docs/HANDOVER-agent-backend.md).
 
 ## Architecture
 
