@@ -4,6 +4,8 @@
 
 **Cloud Community Days 2026 · Track 2: Enable Bavarian Companies to do AI**
 
+**🌐 Platform (live): https://hopps-platform.winter-cloud-bb07.workers.dev**
+
 **Building something? Read [`docs/FLOW.md`](docs/FLOW.md) first**: flow, required data, rules, who sees what and the MVP decisions on one page. Why we build it this way: [`docs/PRODUCT.md`](docs/PRODUCT.md).
 
 The product speaks German to growers (phone, SMS, pages). Docs are in English.
