@@ -1,0 +1,497 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hops genommen prototype</title>
+<meta name="claude:search" content="A clickable prototype of a hop broker platform with three views. Breweries and traders browse anonymous hop offers with an estimated price range and place bids. One sample farmer sees their offers, bids and SMS, and accepts the best bid. A team dashboard shows which buyers were asked and why, the buyer registry and every SMS and email sent. German interface with an English toggle, in hop green and lupulin yellow.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE everyday product: a working broker app, calm and practical
+   IDEA a hop trader's sample sheet: lot cards with variety, alpha and kilos
+   PICTURE the app itself: offer cards, the farmer's offer list, the team dashboard
+   COLOUR hop-field green bar, white ground, lupulin yellow accent, status colours
+   TYPE Barlow Condensed + Barlow
+   LAYOUT laptop: filters left, cards right; phone: everything stacks */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0d1710);--ink:light-dark(#132017,#e7efe8);--mut:light-dark(#56665a,#9fb0a3);--line:light-dark(#dbe4d7,#26362a);--soft:light-dark(#f2f6ef,#142118);--hop:light-dark(#2e6b34,#86c98a);--onhop:light-dark(#ffffff,#0d1710);--bar:#1b3d20;--lup:#f3c623;--sold:light-dark(#2453c7,#9db8ff);--warn:light-dark(#9a5300,#f0b46a);--red:light-dark(#b3261e,#ff8a80)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 Barlow,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Barlow Condensed",Barlow,sans-serif;font-weight:700;line-height:1.05;margin:0;letter-spacing:-.01em}
+button,input,select,textarea{font:inherit;color:inherit}
+a{color:var(--hop)}
+svg.i{width:18px;height:18px;flex:none}
+.wrap{max-width:1240px;margin:0 auto;padding:0 max(4vw,16px)}
+header.top{background:var(--bar);color:#fff}
+.tb{display:flex;flex-wrap:wrap;align-items:center;gap:12px 20px;padding-block:12px}
+.logo{display:flex;align-items:center;gap:10px;margin-right:auto}
+.logo svg{width:30px;height:40px;color:var(--lup)}
+.logo h1{font-size:30px}
+.logo p{margin:0;font-size:13px;opacity:.8}
+.seg{display:inline-flex;border:1px solid rgba(255,255,255,.35);border-radius:999px;padding:3px;gap:2px}
+.seg button{border:0;background:none;color:#fff;padding:8px 14px;border-radius:999px;cursor:pointer;min-height:40px;font-weight:600}
+.seg button[aria-pressed=true]{background:var(--lup);color:#1b2a12}
+.seg button:focus-visible,.btn:focus-visible,.chip:focus-visible{outline:3px solid var(--lup);outline-offset:2px}
+.proto{background:var(--lup);color:#1b2a12;font-size:13px;font-weight:600;text-align:center;padding:5px 16px}
+nav.sub{border-bottom:1px solid var(--line);background:var(--bg)}
+nav.sub .wrap{display:flex;flex-wrap:wrap;align-items:center;gap:4px 24px}
+nav.sub button{border:0;background:none;padding:14px 2px;border-bottom:3px solid transparent;cursor:pointer;font-weight:600;color:var(--mut);min-height:48px}
+nav.sub button[aria-pressed=true]{color:var(--ink);border-color:var(--hop)}
+nav.sub .who{margin-left:auto;font-size:14px;color:var(--mut)}
+main{padding-block:24px 64px}
+.mk{display:grid;grid-template-columns:270px minmax(0,1fr);gap:28px;align-items:start}
+.filt{background:var(--soft);border:1px solid var(--line);border-radius:14px;padding:16px;position:sticky;top:12px}
+.filt summary{font-family:"Barlow Condensed",sans-serif;font-weight:700;font-size:22px;cursor:pointer;list-style:none}
+.filt summary::-webkit-details-marker{display:none}
+.fg{margin-top:16px}
+.fg>label,.fg>.lb{display:flex;justify-content:space-between;font-weight:600;font-size:14px;margin-bottom:6px}
+.fg output{font-variant-numeric:tabular-nums;color:var(--hop);white-space:nowrap}
+input[type=text],input[type=number],input[type=tel],select,textarea{width:100%;border:1px solid var(--line);background:var(--bg);border-radius:10px;padding:10px 12px;font-size:16px;min-height:44px}
+textarea{min-height:72px;resize:vertical}
+input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid var(--hop);outline-offset:1px}
+input[type=range]{width:100%;accent-color:var(--hop);height:28px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{border:1px solid var(--line);background:var(--bg);border-radius:999px;padding:6px 12px;cursor:pointer;font-size:14px;min-height:36px}
+.chip[aria-pressed=true]{background:var(--hop);border-color:var(--hop);color:var(--onhop)}
+.ck{display:flex;align-items:center;gap:8px;font-weight:600;font-size:14px;cursor:pointer;min-height:36px}
+.ck input{width:20px;height:20px;accent-color:var(--hop)}
+.fa{display:flex;gap:8px;margin-top:18px;flex-wrap:wrap}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;border:1px solid var(--line);background:var(--bg);border-radius:10px;padding:9px 14px;min-height:44px;cursor:pointer;font-weight:600;font-size:15px;text-decoration:none;white-space:nowrap}
+.btn:hover{border-color:var(--hop)}
+.btn.pri{background:var(--hop);border-color:var(--hop);color:var(--onhop)}
+.btn.lup{background:var(--lup);border-color:var(--lup);color:#1b2a12}
+.btn.dan{color:var(--red)}
+.btn.sm{min-height:38px;padding:6px 12px;font-size:14px}
+.rh{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px;margin-bottom:14px}
+.rh h2{font-size:30px;margin-right:auto}
+.rh select{width:auto}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,270px),1fr));gap:16px}
+.card{border:1px solid var(--line);border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:12px;background:var(--bg)}
+.card:hover{border-color:var(--hop)}
+.ch{display:flex;justify-content:space-between;gap:10px;align-items:flex-start}
+.ch h3{font-size:26px}
+.sub{margin:2px 0 0;color:var(--mut);font-size:14px}
+.src{display:inline-flex;align-items:center;gap:5px;font-size:12.5px;font-weight:700;border-radius:999px;padding:3px 9px;white-space:nowrap;flex:none}
+.src svg{width:14px;height:14px}
+.src.phone{background:var(--lup);color:#1b2a12}
+.src.web{border:1px solid var(--line);color:var(--mut)}
+.figs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border-block:1px dashed var(--line);padding-block:10px}
+.figs div{display:flex;flex-direction:column}
+.figs b{font-family:"Barlow Condensed",sans-serif;font-size:24px;line-height:1.1;white-space:nowrap}
+.figs span{font-size:13px;color:var(--mut)}
+.tags{display:flex;flex-wrap:wrap;gap:6px}
+.tag{font-size:13px;border-radius:6px;padding:2px 8px;background:var(--soft);border:1px solid var(--line)}
+.tag.org{color:var(--hop);font-weight:600}
+.cf{display:flex;justify-content:space-between;align-items:flex-end;gap:8px;margin-top:auto}
+.pr{font-family:"Barlow Condensed",sans-serif;font-weight:700;font-size:30px;line-height:1;white-space:nowrap}
+.pr small{font-size:16px;color:var(--mut);font-weight:600}
+.card .pr{font-size:26px}
+.estl{display:block;font:600 13px/1.2 Barlow,sans-serif;color:var(--mut);margin-bottom:4px}
+.ex{font-size:13px;color:var(--mut);text-align:right;white-space:nowrap}
+.ex.hot{color:var(--warn);font-weight:700}
+.note{margin:0;font-size:14px;border-radius:8px;padding:8px 10px;background:color-mix(in srgb,var(--lup) 22%,var(--bg))}
+.note.bad{background:color-mix(in srgb,var(--red) 12%,var(--bg))}
+.note.good{background:color-mix(in srgb,var(--hop) 15%,var(--bg))}
+.new{font-size:12px;font-weight:700;color:var(--hop)}
+.empty{border:1px dashed var(--line);border-radius:14px;padding:40px 20px;text-align:center;color:var(--mut)}
+#modal[hidden]{display:none}
+.ov{position:fixed;inset:0;background:rgba(8,16,10,.55);z-index:20}
+.dlg{position:fixed;z-index:21;left:50%;top:50%;transform:translate(-50%,-50%);width:min(560px,calc(100% - 24px));max-height:calc(100% - 24px);overflow:auto;background:var(--bg);border-radius:16px;padding:22px;box-shadow:0 20px 60px rgba(0,0,0,.3)}
+.dlg.wide{width:min(900px,calc(100% - 24px))}
+.dlg h2{font-size:32px;padding-right:44px}
+.dlg .x{position:absolute;top:12px;right:12px;width:44px;height:44px;border:0;background:none;font-size:26px;cursor:pointer;border-radius:10px;color:var(--mut)}
+.dt{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:24px;margin-top:16px}
+dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 16px;margin:0;font-size:15px}
+dt{color:var(--mut)}dd{margin:0;font-weight:600}
+.box{border:1px solid var(--line);border-radius:12px;padding:14px;margin-top:14px}
+.box h3{font-size:20px;margin-bottom:8px}
+.side{background:var(--soft);border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:10px}
+.side h3{font-size:22px}
+.tot{display:flex;justify-content:space-between;align-items:baseline;font-weight:600}
+.tot b{font-family:"Barlow Condensed",sans-serif;font-size:28px}
+.fine{font-size:13px;color:var(--mut);margin:0}
+.rbar{position:relative;height:12px;border-radius:6px;background:var(--line);margin:6px 0 2px}
+.rbar i{position:absolute;top:0;bottom:0;border-radius:6px;background:color-mix(in srgb,var(--hop) 55%,var(--bg))}
+#rmk{position:absolute;top:-5px;width:4px;height:22px;margin-left:-2px;border-radius:2px;background:var(--ink)}
+#rpos.lo{color:var(--red)}#rpos.ok{color:var(--hop)}#rpos.hi{color:var(--warn)}
+.ft{width:100%;border-collapse:collapse;font-size:14.5px}
+.ft td{padding:5px 0;border-bottom:1px solid var(--line);vertical-align:top}
+.ft td:last-child{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums;padding-left:12px}
+.ft .res td{font-weight:700;border-bottom:0}
+.ft em{font-style:normal;color:var(--warn);font-size:13px}
+.acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
+.kpi{display:grid;grid-template-columns:repeat(auto-fit,minmax(10em,1fr));gap:12px;margin-bottom:22px}
+.kpi div{background:var(--soft);border-radius:12px;padding:12px 14px}
+.kpi b{display:block;font-family:"Barlow Condensed",sans-serif;font-size:clamp(26px,4vw,34px);line-height:1.1;white-space:nowrap}
+.kpi span{font-size:14px;color:var(--mut)}
+.fv{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:28px;align-items:start}
+.frow{border:1px solid var(--line);border-left:6px solid var(--line);border-radius:12px;padding:14px 16px;margin-bottom:12px}
+.frow.s-open{border-left-color:var(--hop)}.frow.s-sold{border-left-color:var(--sold)}
+.frow.s-expired,.frow.s-withdrawn{opacity:.85}
+.fh{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
+.fh h3{font-size:24px}
+.fh .fm{font:500 15px Barlow,sans-serif;color:var(--mut)}
+.badge{font-size:13px;font-weight:700;border-radius:6px;padding:2px 9px;white-space:nowrap}
+.b-open,.b-contacted,.b-replied{background:color-mix(in srgb,var(--hop) 16%,var(--bg));color:var(--hop)}
+.b-sold,.b-accepted,.b-won{background:color-mix(in srgb,var(--sold) 16%,var(--bg));color:var(--sold)}
+.b-expired,.b-withdrawn,.b-matched,.b-declined,.b-lost,.b-dry{background:var(--soft);color:var(--mut);border:1px solid var(--line)}
+.b-pending{background:var(--lup);color:#1b2a12}
+.ff{display:flex;flex-wrap:wrap;gap:4px 20px;margin-top:8px;font-size:15px;color:var(--mut)}
+.ff b{color:var(--ink);font-variant-numeric:tabular-nums}
+.ctr{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin-top:10px;padding:10px 12px;border-radius:10px;background:color-mix(in srgb,var(--lup) 22%,var(--bg));font-size:15px}
+.ctr span{margin-right:auto}
+.msgs{background:var(--soft);border-radius:14px;padding:16px;position:sticky;top:12px}
+.msgs h3{font-size:22px;margin-bottom:10px}
+.msg{background:var(--bg);border:1px solid var(--line);border-radius:12px 12px 12px 4px;padding:10px 12px;margin-bottom:10px;font-size:14.5px;white-space:pre-line}
+.msg small{display:block;color:var(--mut);font-size:13px;margin-bottom:2px;white-space:normal}
+.tr{display:flex;flex-direction:column;gap:8px;margin:16px 0;min-height:120px}
+.tr p{margin:0;padding:8px 12px;border-radius:12px;max-width:85%;font-size:15px;animation:pop .3s ease-out}
+.tr .ag{background:var(--soft);align-self:flex-start}
+.tr .fa2{background:color-mix(in srgb,var(--hop) 15%,var(--bg));align-self:flex-end}
+.tr b{display:block;font-size:12.5px;color:var(--mut)}
+@keyframes pop{from{opacity:0;transform:translateY(6px)}}
+.form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:14px}
+.form label{display:flex;flex-direction:column;gap:4px;font-weight:600;font-size:14px}
+.form .full{grid-column:1/-1}
+.form .ck{flex-direction:row}
+.fg .ck{justify-content:flex-start}
+.won{border:2px solid var(--sold);border-radius:12px;padding:14px 16px;margin-bottom:12px}
+.won dl{margin-top:10px}
+.bidrow{border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin-bottom:12px}
+.scroll{overflow-x:auto}
+table.tt{width:100%;border-collapse:collapse;font-size:14.5px}
+.tt th{text-align:left;font-size:13px;color:var(--mut);font-weight:600;padding:8px 10px 8px 0;border-bottom:1px solid var(--line);white-space:nowrap}
+.tt td{padding:9px 10px 9px 0;border-bottom:1px solid var(--line);vertical-align:top}
+.tt td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.tt select{min-height:36px;padding:4px 8px;width:auto}
+.tt tr.off td{opacity:.55}
+details.off2{border:1px solid var(--line);border-radius:12px;margin-bottom:10px}
+details.off2>summary{display:flex;flex-wrap:wrap;gap:6px 16px;align-items:center;padding:12px 14px;cursor:pointer;list-style:none}
+details.off2>summary::-webkit-details-marker{display:none}
+details.off2>summary b{font-family:"Barlow Condensed",sans-serif;font-size:21px}
+details.off2>summary .fine{margin-left:auto}
+details.off2[open]>summary{border-bottom:1px solid var(--line)}
+.inner{padding:12px 14px}
+.ob{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 14px;border-bottom:1px solid var(--line);padding:10px 0;font-size:14.5px}
+.ob .body{white-space:pre-line;color:var(--mut)}
+.ch2{font-size:12px;font-weight:700;border-radius:6px;padding:2px 7px;align-self:start}
+.ch2.sms{background:var(--lup);color:#1b2a12}.ch2.email{background:color-mix(in srgb,var(--sold) 16%,var(--bg));color:var(--sold)}
+.ib{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;border-radius:50%;border:1.5px solid currentColor;background:none;color:var(--mut);font:700 11px/1 Barlow,sans-serif;cursor:pointer;padding:0;margin-left:5px;vertical-align:middle;position:relative}
+.ib::after{content:"";position:absolute;inset:-10px}
+.ib:hover,.ib[aria-expanded=true]{color:var(--onhop);background:var(--hop);border-color:var(--hop)}
+#pop{position:fixed;z-index:40;width:min(320px,calc(100vw - 24px));background:var(--bg);color:var(--ink);border:1px solid var(--line);border-top:4px solid var(--lup);border-radius:10px;padding:10px 14px 12px;font:400 14.5px/1.45 Barlow,sans-serif;box-shadow:0 10px 30px rgba(0,0,0,.22)}
+#pop[hidden]{display:none}
+#pop b{display:block;font:700 19px/1.2 "Barlow Condensed",sans-serif;margin-bottom:2px}
+#toasts{position:fixed;right:16px;bottom:16px;z-index:30;display:flex;flex-direction:column;gap:8px;max-width:min(380px,calc(100% - 32px))}
+.toast{background:var(--bar);color:#fff;border-radius:12px;padding:12px 14px;font-size:15px;box-shadow:0 8px 24px rgba(0,0,0,.25);border-left:5px solid var(--lup);animation:pop .25s ease-out}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+@media(max-width:860px){.mk,.fv,.dt{grid-template-columns:minmax(0,1fr)}.filt,.msgs{position:static}}
+@media(max-width:600px){.logo h1{font-size:26px}.logo p{display:none}.seg button{padding:8px 10px}nav.sub .who{display:none}.dlg{padding:18px}.dlg h2{font-size:26px}.form{grid-template-columns:minmax(0,1fr)}.rh h2{font-size:26px}table.tt{font-size:13px}}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+ <symbol id="i-cone" viewBox="0 0 24 34"><path d="M12 1v5M12 4q4-3 7-1" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M12 6C6 9 4 15 4 20c0 6 4 11 8 13 4-2 8-7 8-13 0-5-2-11-8-14z" fill="currentColor" opacity=".35"/><path d="M6 12q6 4 12 0M4.3 18q7.7 5 15.4 0M5 24q7 5 14 0M7.5 29.5q4.5 3 9 0M12 7v26" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></symbol>
+ <symbol id="i-phone" viewBox="0 0 24 24"><path d="M6.6 10.8a15 15 0 0 0 6.6 6.6l2.2-2.2c.3-.3.7-.4 1-.2 1.1.4 2.3.6 3.6.6.6 0 1 .4 1 1V20c0 .6-.4 1-1 1A17 17 0 0 1 3 4c0-.6.4-1 1-1h3.5c.6 0 1 .4 1 1 0 1.3.2 2.5.6 3.6.1.3 0 .7-.2 1z" fill="currentColor"/></symbol>
+ <symbol id="i-web" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/></g></symbol>
+</svg>
+<div id="app"></div>
+<div id="modal" hidden></div>
+<div id="toasts" aria-live="polite"></div>
+<div id="pop" role="dialog" hidden></div>
+<script>
+{
+const $=s=>document.querySelector(s);
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const SRC_URL='https://www.deutscher-hopfen.de/wp-content/uploads/2025/10/2025_10_09_Nr-03_HMB.pdf';
+const L={
+de:{tag:'Ein Anruf, mehrere Gebote',role_b:'Käufer',role_f:'Landwirt',role_t:'Team',proto:'Klickbarer Prototyp · alle Höfe, Käufer und Gebote sind Beispieldaten',market:'Marktplatz',mybids:'Meine Gebote',asB:'Angemeldet als Brauerei Sonnenhang, Freising',filters:'Filter',search:'Suche',searchPh:'z. B. Perle, Wolnzach oder Spalt',variety:'Sorte',allV:'Alle Sorten',region:'Anbaugebiet',city:'Ort',form:'Form',alphaMin:'Alphasäure ab',minKg:'Menge ab',maxPrice:'Preisspanne bis',organic:'Nur Bio',source:'Quelle',all:'Alle',phone:'Telefon-Agent',web:'Web',sort:'Sortieren',s_new:'Neueste zuerst',s_price:'Niedrigste Schätzung zuerst',s_alpha:'Höchste Alphasäure',s_exp:'Läuft bald ab',reset:'Zurücksetzen',results:'{n} Angebote',result1:'1 Angebot',none:'Keine Angebote passen zu diesen Filtern.',expIn:'noch {n} Tage',exp1:'noch 1 Tag',expired:'abgelaufen',ago_h:'vor {n} Std.',ago_1:'vor 1 Tag',ago_d:'vor {n} Tagen',ago_0:'gerade eben',details:'Ansehen und bieten',org:'Bio',seal:'Herkunftssiegel',crop:'Ernte',avail:'kg',fm_dolde:'Dolden',fm_t90:'Pellets T90',fm_ext:'Extrakt',alpha:'Alphasäure',estL:'Geschätzter Marktwert',estS:'Schätzung',qty:'Menge',created:'Eingestellt',valid:'Gültig',anon:'Name und Telefon des Hofs sehen Sie, sobald der Hof Ihr Gebot annimmt.',bidT:'Gebot abgeben',bidChange:'Gebot ändern',bidP:'Ihr Preis pro kg (€)',bidNoteL:'Notiz (optional, z. B. Abholung, Analyse, Zertifikat)',bidBtn:'Gebot senden',bidNote:'Der Hof sieht alle Gebote, das beste zuerst, und nimmt eines an. Sie können Ihr Gebot bis dahin ändern.',total:'Summe',inR:'Ihr Gebot liegt innerhalb der Spanne.',below:'Ihr Gebot liegt unter der Spanne.',above:'Ihr Gebot liegt über der Spanne.',how:'So entsteht die Spanne',srcNote:'Grundwert aus dem Hopfenmarktbericht Nr. 3 des Verbands Deutscher Hopfenpflanzer vom 9.10.2025 (Freihopfen, €/kg Rohhopfen).',srcLink:'Quelle öffnen',assume:'Annahme',e_base:'Grundwert {v}',e_alpha:'25 € je kg Alpha × {a} %',e_none:'nicht im Bericht, Annahme',e_t90:'Pellets T90 (Verarbeitung)',e_ext:'Extrakt (Verarbeitung)',e_org:'Bio',e_crop:'Ernte {y}',e_res:'Spanne',myP:'Ihr Gebot: {p}/kg für {kg} kg. Wartet auf den Hof.',t_bid:'Gebot gesendet. Der Hof bekommt eine SMS.',t_bidc:'Gebot geändert.',bidsT:'Meine Gebote',st_pending:'Wartet',st_won:'Zuschlag',st_lost:'Vergeben',wonT:'Zuschlag: {kg} kg {v}',contact:'Kontakt zum Hof',fphone:'Telefon',sum:'Kaufsumme',comm:'Ihre Provision an hops genommen (5 %)',direct:'Lieferung, Zertifikat und Zahlung klären Sie direkt mit dem Hof. hops genommen vermittelt nur.',noBids:'Noch keine Gebote. Bieten Sie im Marktplatz.',asF:'Angemeldet als',myOffers:'Meine Angebote',newOffer:'Neues Angebot',simCall:'Anruf simulieren',k_open:'Offene Angebote',k_kg:'kg im Angebot',k_bids:'Gebote offen',k_rev:'Verkauft 2026',st_open:'Offen',st_sold:'Verkauft',st_expired:'Abgelaufen',st_withdrawn:'Zurückgezogen',idea:'Ihre Preisvorstellung',ideaT:'Preisvorstellung',ideaS:'nur für Sie sichtbar',edit:'Bearbeiten',extend:'+14 Tage',withdraw:'Zurückziehen',relist:'Erneut einstellen',bidIn:'{b}: {kg} kg zu {p}/kg',best:'Bestes Gebot',acc:'Annehmen',noBidsF:'Noch keine Gebote. Angefragt: {n} Abnehmer.',soldTo:'Verkauft an {b}: {kg} kg zu {p}/kg = {s} · Provision 5 % zahlt der Käufer: {c}',msgs:'SMS an Sie',noMsgs:'Noch keine SMS.',sellT:'Wirklich verkaufen?',sellX:'{kg} kg {v} an {b} zu {p}/kg, zusammen {s}. Damit ist das Angebot geschlossen, alle anderen Bieter bekommen eine Absage. {b} bekommt Ihren Namen und Ihre Telefonnummer.',sellY:'Ja, verkaufen',cancel:'Abbrechen',wT:'Angebot zurückziehen?',wX:'Käufer sehen das Angebot dann nicht mehr und können nicht mehr bieten.',editT:'Angebot bearbeiten',saveB:'Speichern',days:'Gültig für (Tage)',ideaL:'Preisvorstellung pro kg (€, optional)',kgL:'Menge (kg)',yearL:'Erntejahr',alphaL:'Alphasäure (%)',newT:'Neues Angebot einstellen',cityL:'Ort (aus Ihrem Profil)',publish:'Veröffentlichen',callT:'Anruf beim Telefon-Agenten',callX:'Simulation. Den echten Agenten baut das Partnerteam. Nach dem „Ja“ ist das Angebot sofort online, ohne Entwurf.',callDone:'Angebot ist online. {n} Abnehmer wurden angefragt.',toTeam:'Im Team-Dashboard ansehen',close:'Schließen',ag:'Agent',you:'Landwirt',t_ext:'Angebot um 14 Tage verlängert.',t_wd:'Angebot zurückgezogen.',t_rel:'Angebot ist wieder online.',t_pub:'Angebot veröffentlicht. {n} Abnehmer angefragt.',t_saved:'Änderungen gespeichert.',t_sold:'Verkauft! {b} wurde informiert.',err:'Bitte Menge und Preis prüfen.',
+t_over:'Angebote und Anfragen',t_reg:'Käuferkartei',t_out:'Postausgang',asT:'Team-Ansicht · intern',tk_off:'Angebote offen',tk_req:'Anfragen verschickt',tk_bids:'Gebote',tk_sold:'Verkauft',buyer:'Käufer',type:'Typ',prio:'Priorität',reason:'Grund',status:'Status',bid:'Gebot',reqAgain:'Erneut anfragen',t_req:'{n} weitere Abnehmer angefragt.',t_req0:'Keine weiteren passenden Abnehmer in der Kartei.',ty_haendler:'Händler',ty_genossenschaft:'Genossenschaft',ty_marktplatz:'Marktplatz',ty_brauerei:'Brauerei',m_matched:'ausgewählt',m_contacted:'angefragt',m_replied:'hat geboten',m_accepted:'Zuschlag',m_declined:'vergeben',varsAll:'alle Sorten',email:'E-Mail',active:'Aktiv',noMail:'keine E-Mail',imp:'Brauereien in der Nähe importieren',t_imp:'{n} Brauereien aus der Open Brewery DB importiert. Ohne E-Mail werden sie nicht angefragt.',t_imp0:'Schon importiert.',dry:'Testlauf',outX:'Jede SMS und E-Mail, die das System verschickt. Im Prototyp ein Testlauf, nichts geht wirklich raus.',to:'An',regX:'Wer bei einem neuen Angebot angefragt wird: nur aktive Käufer, die die Sorte nehmen, A vor B vor C, höchstens 5.',
+tr:[['ag','Grüß Gott, hier ist der Hopfenmakler von hops genommen. Ich sehe, Sie rufen von Hopfenhof Huber in Wolnzach an. Was möchten Sie anbieten?'],['fa2','Ich hab noch 800 Kilo Perle übrig, Pellets, Ernte 2026.'],['ag','Wissen Sie den Alphasäuregehalt? Und ist der Hopfen Bio?'],['fa2','Laut Labor 7,4 Prozent. Bio ist er nicht.'],['ag','Haben Sie eine Preisvorstellung pro Kilo?'],['fa2','So um die drei Euro.'],['ag','Ich wiederhole: 800 Kilo Perle, Pellets T90, Ernte 2026, 7,4 Prozent Alpha, Preisvorstellung 3 Euro. Stimmt das so?'],['fa2','Ja, passt.'],['ag','Danke! Ich frage jetzt passende Abnehmer an. Jedes Gebot kommt per SMS. Verkauft wird erst, wenn Sie ein Gebot annehmen. Pfiat Eana!']],
+qInfo:['Suche','Tippen Sie eine Hopfensorte (z. B. „Perle“), einen Ort (z. B. „Wolnzach“) oder ein Anbaugebiet (z. B. „Spalt“). Die Liste zeigt sofort nur passende Angebote. Namen der Höfe sind bis zum Zuschlag nicht sichtbar.']},
+en:{tag:'One call, several bids',role_b:'Buyer',role_f:'Farmer',role_t:'Team',proto:'Clickable prototype · all farms, buyers and bids are sample data',market:'Marketplace',mybids:'My bids',asB:'Signed in as Brauerei Sonnenhang, Freising',filters:'Filters',search:'Search',searchPh:'e.g. Perle, Wolnzach or Spalt',variety:'Variety',allV:'All varieties',region:'Growing region',city:'Town',form:'Form',alphaMin:'Alpha acid from',minKg:'Quantity from',maxPrice:'Price range up to',organic:'Organic only',source:'Source',all:'All',phone:'Phone agent',web:'Web',sort:'Sort',s_new:'Newest first',s_price:'Lowest estimate first',s_alpha:'Highest alpha',s_exp:'Expiring soon',reset:'Reset',results:'{n} offers',result1:'1 offer',none:'No offers match these filters.',expIn:'{n} days left',exp1:'1 day left',expired:'expired',ago_h:'{n} h ago',ago_1:'1 day ago',ago_d:'{n} days ago',ago_0:'just now',details:'View and bid',org:'Organic',seal:'Origin seal',crop:'Crop',avail:'kg',fm_dolde:'Cones',fm_t90:'Pellets T90',fm_ext:'Extract',alpha:'Alpha acid',estL:'Estimated market value',estS:'Estimate',qty:'Quantity',created:'Posted',valid:'Valid',anon:'You see the farm\'s name and phone as soon as the farm accepts your bid.',bidT:'Place a bid',bidChange:'Change bid',bidP:'Your price per kg (€)',bidNoteL:'Note (optional, e.g. pickup, analysis, certificate)',bidBtn:'Send bid',bidNote:'The farm sees all bids, best first, and accepts one. You can change your bid until then.',total:'Total',inR:'Your bid is inside the range.',below:'Your bid is below the range.',above:'Your bid is above the range.',how:'How the range is worked out',srcNote:'Base value from market report no. 3 of the German Hop Growers Association, 9 Oct 2025 (free hops, €/kg raw hops).',srcLink:'Open source',assume:'Assumption',e_base:'Base value {v}',e_alpha:'€25 per kg alpha × {a} %',e_none:'not in the report, assumption',e_t90:'Pellets T90 (processing)',e_ext:'Extract (processing)',e_org:'Organic',e_crop:'Crop {y}',e_res:'Range',myP:'Your bid: {p}/kg for {kg} kg. Waiting for the farm.',t_bid:'Bid sent. The farm gets an SMS.',t_bidc:'Bid changed.',bidsT:'My bids',st_pending:'Waiting',st_won:'Won',st_lost:'Lost',wonT:'Won: {kg} kg {v}',contact:'Contact the farm',fphone:'Phone',sum:'Purchase total',comm:'Your commission to hops genommen (5 %)',direct:'Arrange delivery, certificate and payment directly with the farm. hops genommen only brokers.',noBids:'No bids yet. Bid in the marketplace.',asF:'Signed in as',myOffers:'My offers',newOffer:'New offer',simCall:'Simulate a call',k_open:'Open offers',k_kg:'kg on offer',k_bids:'Open bids',k_rev:'Sold 2026',st_open:'Open',st_sold:'Sold',st_expired:'Expired',st_withdrawn:'Withdrawn',idea:'Your price idea',ideaT:'Price idea',ideaS:'only you see this',edit:'Edit',extend:'+14 days',withdraw:'Withdraw',relist:'Relist',bidIn:'{b}: {kg} kg at {p}/kg',best:'Best bid',acc:'Accept',noBidsF:'No bids yet. Requested: {n} buyers.',soldTo:'Sold to {b}: {kg} kg at {p}/kg = {s} · 5 % commission paid by the buyer: {c}',msgs:'SMS to you',noMsgs:'No SMS yet.',sellT:'Really sell?',sellX:'{kg} kg {v} to {b} at {p}/kg, {s} in total. This closes the offer, and all other bidders get a decline. {b} gets your name and phone number.',sellY:'Yes, sell',cancel:'Cancel',wT:'Withdraw this offer?',wX:'Buyers will no longer see it and can no longer bid.',editT:'Edit offer',saveB:'Save',days:'Valid for (days)',ideaL:'Price idea per kg (€, optional)',kgL:'Quantity (kg)',yearL:'Crop year',alphaL:'Alpha acid (%)',newT:'Post a new offer',cityL:'Town (from your profile)',publish:'Publish',callT:'Call to the phone agent',callX:'Simulation. The partner team builds the real agent. After the "yes" the offer is live straight away, with no draft.',callDone:'The offer is live. {n} buyers were requested.',toTeam:'See it in the team dashboard',close:'Close',ag:'Agent',you:'Farmer',t_ext:'Offer extended by 14 days.',t_wd:'Offer withdrawn.',t_rel:'Offer is live again.',t_pub:'Offer published. {n} buyers requested.',t_saved:'Changes saved.',t_sold:'Sold! {b} was notified.',err:'Please check quantity and price.',
+t_over:'Offers and requests',t_reg:'Buyer registry',t_out:'Outbox',asT:'Team view · internal',tk_off:'Open offers',tk_req:'Requests sent',tk_bids:'Bids',tk_sold:'Sold',buyer:'Buyer',type:'Type',prio:'Priority',reason:'Reason',status:'Status',bid:'Bid',reqAgain:'Request again',t_req:'{n} more buyers requested.',t_req0:'No more matching buyers in the registry.',ty_haendler:'Trader',ty_genossenschaft:'Cooperative',ty_marktplatz:'Marketplace',ty_brauerei:'Brewery',m_matched:'selected',m_contacted:'requested',m_replied:'bid placed',m_accepted:'won',m_declined:'lost',varsAll:'all varieties',email:'Email',active:'Active',noMail:'no email',imp:'Import nearby breweries',t_imp:'{n} breweries imported from Open Brewery DB. Without an email they are not requested.',t_imp0:'Already imported.',dry:'Test run',outX:'Every SMS and email the system sends. In the prototype this is a test run and nothing really goes out.',to:'To',regX:'Who is requested for a new offer: only active buyers who take the variety, A before B before C, at most 5.',
+tr:[['ag','Hello, this is the hops genommen broker. I can see you are calling from Hopfenhof Huber in Wolnzach. What would you like to offer?'],['fa2','I have 800 kilos of Perle left, pellets, 2026 crop.'],['ag','Do you know the alpha acid content? And is it organic?'],['fa2','The lab says 7.4 percent. Not organic.'],['ag','Do you have a price idea per kilo?'],['fa2','Around three euros.'],['ag','Let me repeat: 800 kilos Perle, pellets T90, 2026 crop, 7.4 percent alpha, price idea 3 euros. Is that right?'],['fa2','Yes, that\'s right.'],['ag','Thank you! I am requesting matching buyers now. Every bid comes by SMS. Nothing is sold until you accept a bid. Goodbye!']],
+qInfo:['Search','Type a hop variety (e.g. "Perle"), a town (e.g. "Wolnzach") or a growing region (e.g. "Spalt"). The list shows only matching offers straight away. Farm names stay hidden until a bid wins.']}};
+const ME='b5';
+const FM={f1:{n:'Josef Huber',farm:'Hopfenhof Huber',city:'Wolnzach',reg:'Hallertau',tel:'+49 8442 555 0142'},f2:{n:'Maria Brandl',farm:'Brandl Hopfenbau',city:'Mainburg',reg:'Hallertau',tel:'+49 8751 555 0187'},f3:{n:'Georg Stadler',farm:'Stadler-Hof',city:'Spalt',reg:'Spalt',tel:'+49 9175 555 0133'},f4:{n:'Anna Kellermann',farm:'Kellermann Hopfen',city:'Hersbruck',reg:'Hersbruck',tel:'+49 9151 555 0121'},f5:{n:'Thomas Weiß',farm:'Hof Weiß',city:'Tettnang',reg:'Tettnang',tel:'+49 7542 555 0166'},f6:{n:'Lena Hofbauer',farm:'Hofbauer GbR',city:'Au i.d. Hallertau',reg:'Hallertau',tel:'+49 8752 555 0109'},f7:{n:'Uwe Krüger',farm:'Krüger Agrar',city:'Querfurt',reg:'Elbe-Saale',tel:'+49 34771 555 014'}};
+const VAR=['Hallertauer Mittelfrüh','Hallertauer Tradition','Hallertauer Magnum','Perle','Herkules','Polaris','Spalter','Spalter Select','Hersbrucker Spät','Tettnanger','Mandarina Bavaria','Saphir'];
+const REG=['Hallertau','Spalt','Hersbruck','Tettnang','Elbe-Saale'];
+const FORMS=['dolde','t90','ext'];
+// Free-hop prices, Hopfenmarktbericht Nr. 3, 9.10.2025, €/kg raw hops. 'a' = priced per kg alpha. 'x' = not in the report (assumption).
+const BASE={'Perle':[1,3],'Hallertauer Tradition':[2,3],'Hersbrucker Spät':[8],'Tettnanger':[14,15],'Hallertauer Mittelfrüh':[10],'Spalter Select':[8],'Saphir':[8],'Herkules':['a',25],'Hallertauer Magnum':['a',25],'Polaris':['a',25],'Spalter':['x',10],'Mandarina Bavaria':['x',6.5]};
+const est=o=>{const b=BASE[o.v]||['x',5];let lo,hi,kind='r',base;const f=[];
+ if(b[0]==='a'){base=b[1]*o.a/100;lo=base*.9;hi=base*1.1;kind='a'}else if(b[0]==='x'){base=b[1];lo=b[1]*.9;hi=b[1]*1.1;kind='x'}else if(b.length===1){base=b[0];lo=b[0]*.9;hi=b[0]*1.1}else{lo=b[0];hi=b[1]}
+ const add=(k,p,x={})=>{if(p){f.push([k,p,x]);lo*=1+p;hi*=1+p}};
+ add(o.form==='t90'?'e_t90':'e_ext',{dolde:0,t90:.15,ext:.4}[o.form]);add('e_org',o.org?.3:0);add('e_crop',o.year<2026?-.2*(2026-o.year):0,{y:o.year});
+ const r=x=>Math.round(x*10)/10;return {lo:r(lo),hi:r(hi),mid:r((lo+hi)/2),b,base,kind,f}};
+const B=[
+ {id:'b1',n:'Hopfenkontor Ilmtal',ty:'haendler',city:'Mainburg',co:'Deutschland',pr:1,vars:[],mail:'einkauf@hopfenkontor-ilmtal.example',on:true},
+ {id:'b2',n:'Hopfenhandel Altmühltal',ty:'haendler',city:'Kelheim',co:'Deutschland',pr:1,vars:[],mail:'handel@altmuehltal-hopfen.example',on:true},
+ {id:'b3',n:'Erzeugergemeinschaft Hopfen Süd',ty:'genossenschaft',city:'Wolnzach',co:'Deutschland',pr:1,vars:[],mail:'vermarktung@eg-hopfen-sued.example',on:true},
+ {id:'b4',n:'Brauhaus Lindenkeller',ty:'brauerei',city:'Landshut',co:'Deutschland',pr:2,vars:['Perle','Hallertauer Tradition','Hallertauer Mittelfrüh'],mail:'braumeister@lindenkeller.example',on:true},
+ {id:'b5',n:'Brauerei Sonnenhang',ty:'brauerei',city:'Freising',co:'Deutschland',pr:2,vars:['Perle','Herkules','Spalter Select','Hallertauer Tradition'],mail:'einkauf@brauerei-sonnenhang.example',on:true},
+ {id:'b6',n:'HopXchange Europe',ty:'marktplatz',city:'online',co:'Niederlande',pr:2,vars:[],mail:'listings@hopxchange.example',on:true},
+ {id:'b7',n:'Kanpai Craft Brewing',ty:'brauerei',city:'Tokio',co:'Japan',pr:3,vars:['Mandarina Bavaria','Hallertauer Mittelfrüh','Tettnanger'],mail:'hops@kanpai-craft.example',on:true},
+ {id:'b8',n:'Hopfen & Malz Handel',ty:'haendler',city:'Nürnberg',co:'Deutschland',pr:2,vars:[],mail:'info@hopfen-malz-handel.example',on:false}];
+const mk=(id,f,v,form,kg,year,a,idea,src,st,days,age,x={})=>Object.assign({id,f,v,form,kg,year,a,idea,src,st,days,age,org:false,seal:false,m:[],bids:[]},x);
+const bid=(b,p,kg,st='pending',age=3)=>({b,p,kg,st,note:'',age});
+const S={lang:'de',role:'buyer',tab:'market',seq:30,imp:false,
+ f:{q:'',v:'',reg:[],form:[],alpha:0,kg:0,price:20,org:false,src:'all',sort:'new'},
+ offers:[
+ mk(1,'f1','Perle','t90',1200,2026,7.8,3,'phone','open',6,2,{seal:true,bids:[bid('b1',2.6,1200,'pending',1),bid('b4',2.2,600,'pending',1)]}),
+ mk(2,'f1','Herkules','t90',2500,2026,16.2,4.2,'web','open',12,30,{bids:[bid('b2',3.9,2500,'pending',20)]}),
+ mk(3,'f1','Hallertauer Tradition','dolde',400,2026,6.1,3,'phone','expired',0,500),
+ mk(4,'f1','Perle','t90',600,2026,8.1,2.8,'web','sold',0,420,{bids:[bid(ME,2.7,600,'won',400),bid('b1',2.5,600,'lost',410)]}),
+ mk(5,'f2','Hallertauer Mittelfrüh','dolde',350,2026,4.3,12,'phone','open',3,5,{org:true,seal:true}),
+ mk(6,'f2','Hallertauer Magnum','t90',3000,2026,13.9,3.8,'web','open',20,52,{bids:[bid('b3',3.5,3000)]}),
+ mk(7,'f3','Spalter Select','t90',800,2026,5.2,8.5,'phone','open',9,20,{seal:true,bids:[bid(ME,7.4,800,'pending',6)]}),
+ mk(8,'f3','Spalter','dolde',250,2026,4.1,11,'web','open',2,70,{org:true}),
+ mk(9,'f4','Hersbrucker Spät','t90',900,2025,2.9,7,'phone','open',15,8),
+ mk(10,'f5','Tettnanger','t90',700,2026,4.6,15,'web','open',5,96,{bids:[bid('b7',16.5,700,'pending',40)]}),
+ mk(11,'f6','Mandarina Bavaria','t90',450,2026,8.6,7.5,'phone','open',1,26),
+ mk(12,'f6','Herkules','t90',1500,2026,16.8,4.5,'phone','open',25,1),
+ mk(13,'f7','Perle','t90',1800,2026,7.2,2.5,'phone','open',10,12,{bids:[bid('b2',2.1,1800,'pending',4)]})],
+ out:[]};
+const t=(k,v={})=>String(L[S.lang][k]??k).replace(/\{(\w+)\}/g,(_,x)=>v[x]??'');
+const loc=()=>S.lang==='de'?'de-DE':'en-GB';
+const num=(n,d=0)=>Number(n).toLocaleString(loc(),{minimumFractionDigits:d,maximumFractionDigits:d});
+const eur=n=>new Intl.NumberFormat(loc(),{style:'currency',currency:'EUR'}).format(n);
+const deEur=n=>new Intl.NumberFormat('de-DE',{style:'currency',currency:'EUR'}).format(n);
+const rng=e=>S.lang==='de'?`${num(e.lo,2)}–${num(e.hi,2)} €`:`€${num(e.lo,2)}–${num(e.hi,2)}`;
+const ago=h=>h<1?t('ago_0'):h<24?t('ago_h',{n:h}):h<36?t('ago_1'):t('ago_d',{n:Math.round(h/24)});
+const exp=o=>o.days<=0?t('expired'):o.days===1?t('exp1'):t('expIn',{n:o.days});
+const by=id=>B.find(b=>b.id===id);
+const byId=id=>S.offers.find(o=>o.id===id);
+const src=o=>`<span class="src ${o.src}"><svg class="i"><use href="#i-${o.src}"/></svg>${t(o.src)}</span>`;
+const fmD=f=>({dolde:'Dolden',t90:'Pellets T90',ext:'Extrakt'})[f];
+const line=o=>`${o.kg.toLocaleString('de-DE')} kg ${o.v}, Ernte ${o.year}, ${fmD(o.form)}`;
+const toast=m=>{const d=document.createElement('div');d.className='toast';d.textContent=m;$('#toasts').append(d);setTimeout(()=>d.remove(),4200)};
+const send=(ch,to,body,subj='',age=0)=>S.out.push({ch,to,subj,body,age});
+const myBid=o=>o.bids.find(x=>x.b===ME);
+const best=o=>o.bids.filter(x=>x.st==='pending').sort((a,b)=>b.p-a.p);
+const mst=(o,m)=>{const x=o.bids.find(y=>y.b===m.b);if(x)return x.st==='won'?'accepted':x.st==='lost'?'declined':'replied';return by(m.b).mail?'contacted':'matched'};
+let timer=null;
+const closeM=()=>{clearInterval(timer);$('#modal').hidden=true;$('#modal').innerHTML=''};
+const modal=(h,wide)=>{const m=$('#modal');m.innerHTML=`<div class="ov" data-act="close"></div><div class="dlg${wide?' wide':''}" role="dialog" aria-modal="true"><button class="x" data-act="close" aria-label="${t('close')}">×</button>${h}</div>`;m.hidden=false;m.querySelector('.dlg .x').focus()};
+const hidePop=()=>{$('#pop').hidden=true;document.querySelectorAll('.ib[aria-expanded=true]').forEach(x=>x.setAttribute('aria-expanded','false'))};
+
+// Matching: active buyers who take the variety, A before B before C, explicit variety match first, at most 5, never twice
+function request(o,max=5){
+ const asked=new Set(o.m.map(m=>m.b));
+ const c=B.filter(b=>b.on&&!asked.has(b.id)&&(!b.vars.length||b.vars.includes(o.v))).sort((a,b)=>a.pr-b.pr||(b.vars.includes(o.v)-a.vars.includes(o.v)));
+ const pick=c.slice(0,Math.max(0,max-o.m.length));
+ pick.forEach(b=>{
+  const reason=[`${'ABC'[b.pr-1]}-Käufer`,b.vars.length?`kauft ${o.v}`:'nimmt alle Sorten',b.co!=='Deutschland'?`Ausland (${b.co}), Mail auf Englisch`:'',b.mail?'':'keine E-Mail, nicht angeschrieben'].filter(Boolean).join(' · ');
+  o.m.push({b:b.id,reason});
+  if(b.mail){const en=b.co!=='Deutschland';
+   send('email',b.mail,en?`Hello ${b.n},\n\na grower from ${FM[o.f].reg}, Germany, offers ${o.kg} kg ${o.v} (crop ${o.year}, ${fmD(o.form)}, ${o.a} % alpha).\nWe are collecting bids. Name your price here, no login needed: https://hops-genommen.example/b/${o.id}-${b.id}\n\nBest regards\nHops genommen`:`Guten Tag ${b.n},\n\nein Pflanzer aus ${FM[o.f].city} (${FM[o.f].reg}) bietet ${line(o)}, ${String(o.a).replace('.',',')} % Alpha an.\nIhr Gebot geben Sie hier ab, ohne Anmeldung: https://hops-genommen.example/b/${o.id}-${b.id}\n\nViele Grüße\nHops genommen`,en?`Offer: ${o.kg} kg ${o.v} (${FM[o.f].reg}, crop ${o.year})`:`Angebot: ${line(o)}`)}});
+ return pick;
+}
+function smsNew(o,n){send('sms',FM[o.f].tel,`Danke! Wir haben ${line(o)}. ${n} Abnehmer sind angefragt, jedes Gebot kommt per SMS. Verkauft wird erst, wenn Sie ein Gebot annehmen. Alle Gebote: https://hops-genommen.example/p/${o.id}`)}
+// seed matches and outbox for the sample data
+S.offers.forEach(o=>{const k=S.out.length;request(o);S.out.slice(k).forEach(x=>x.age=o.age);o.bids.forEach(x=>{if(!o.m.some(m=>m.b===x.b))o.m.push({b:x.b,reason:'Gebot über den Marktplatz'})})});
+S.offers.filter(o=>o.f==='f1').forEach(o=>{smsNew(o,o.m.length);S.out[S.out.length-1].age=o.age;o.bids.forEach(x=>{const b=by(x.b);send('sms',FM.f1.tel,`Neues Gebot für Ihre ${o.v}: ${deEur(x.p)}/kg für ${x.kg.toLocaleString('de-DE')} kg von ${b.n} (${L.de['ty_'+b.ty]}).`,'',x.age)})});
+send('sms',FM.f1.tel,'Verkauft! 600 kg Perle an Brauerei Sonnenhang zu 2,70 €/kg. Brauerei Sonnenhang meldet sich zur Abwicklung.','',399);
+S.out.sort((a,b)=>b.age-a.age);
+
+function header(){
+ const seg=(k,vals)=>vals.map(([v,l])=>`<button data-act="set" data-k="${k}" data-v="${v}" aria-pressed="${S[k]===v}">${l}</button>`).join('');
+ const tabs=S.role==='buyer'?[['market',t('market')],['bids',t('mybids')+' ('+S.offers.filter(myBid).length+')']]:S.role==='farmer'?[['mine',t('myOffers')]]:[['over',t('t_over')],['reg',t('t_reg')],['out',t('t_out')+' ('+S.out.length+')']];
+ const who=S.role==='buyer'?t('asB'):S.role==='farmer'?`${t('asF')} ${FM.f1.n}, ${FM.f1.farm}`:t('asT');
+ return `<header class="top"><div class="wrap tb"><div class="logo"><svg><use href="#i-cone"/></svg><div><h1>hops genommen</h1><p>${t('tag')}</p></div></div>
+ <div class="seg" role="group">${seg('role',[['buyer',t('role_b')],['farmer',t('role_f')],['team',t('role_t')]])}</div>
+ <div class="seg" role="group" aria-label="Sprache / Language">${seg('lang',[['de','DE'],['en','EN']])}</div></div></header>
+ <div class="proto">${t('proto')}</div>
+ <nav class="sub"><div class="wrap">${tabs.map(([v,l])=>`<button data-act="set" data-k="tab" data-v="${v}" aria-pressed="${S.tab===v}">${l}</button>`).join('')}<span class="who">${esc(who)}</span></div></nav>`;
+}
+
+/* ---------- buyer ---------- */
+function filters(){
+ const f=S.f,ch=(k,vals,lab)=>vals.map(v=>`<button class="chip" data-act="chip" data-k="${k}" data-v="${v}" aria-pressed="${f[k].includes(v)}">${lab?lab(v):v}</button>`).join('');
+ return `<aside class="filt"><details${innerWidth>860?' open':''}><summary>${t('filters')}</summary>
+ <div class="fg"><label for="fq"><span>${t('search')}<button type="button" class="ib" data-act="info" aria-label="${t('search')}" aria-expanded="false">i</button></span></label><input type="text" id="fq" data-f="q" value="${esc(f.q)}" placeholder="${t('searchPh')}"></div>
+ <div class="fg"><label for="fv">${t('variety')}</label><select id="fv" data-f="v"><option value="">${t('allV')}</option>${VAR.map(v=>`<option${f.v===v?' selected':''}>${v}</option>`).join('')}</select></div>
+ <div class="fg"><div class="lb">${t('region')}</div><div class="chips">${ch('reg',REG)}</div></div>
+ <div class="fg"><div class="lb">${t('form')}</div><div class="chips">${ch('form',FORMS,v=>t('fm_'+v))}</div></div>
+ <div class="fg"><label for="fa">${t('alphaMin')} <output id="oa">${num(f.alpha,1)} %</output></label><input type="range" id="fa" data-f="alpha" min="0" max="18" step="0.5" value="${f.alpha}"></div>
+ <div class="fg"><label for="fk">${t('minKg')} <output id="ok">${num(f.kg)} kg</output></label><input type="range" id="fk" data-f="kg" min="0" max="3000" step="100" value="${f.kg}"></div>
+ <div class="fg"><label for="fp">${t('maxPrice')} <output id="op">${eur(f.price)}/kg</output></label><input type="range" id="fp" data-f="price" min="1" max="20" step="0.5" value="${f.price}"></div>
+ <div class="fg"><div class="lb">${t('source')}</div><div class="chips">${['all','phone','web'].map(v=>`<button class="chip" data-act="srcf" data-v="${v}" aria-pressed="${f.src===v}">${t(v)}</button>`).join('')}</div></div>
+ <div class="fg"><label class="ck"><input type="checkbox" id="fo" data-f="org"${f.org?' checked':''}>${t('organic')}</label></div>
+ <div class="fa"><button class="btn sm" data-act="reset">${t('reset')}</button></div></details></aside>`;
+}
+function list(){
+ const f=S.f,q=f.q.trim().toLowerCase();
+ const r=S.offers.filter(o=>o.st==='open').filter(o=>{const m=FM[o.f];
+  return (!q||[o.v,m.city,m.reg].join(' ').toLowerCase().includes(q))&&(!f.v||o.v===f.v)&&(!f.reg.length||f.reg.includes(m.reg))&&(!f.form.length||f.form.includes(o.form))&&o.a>=f.alpha&&o.kg>=f.kg&&est(o).lo<=f.price&&(!f.org||o.org)&&(f.src==='all'||o.src===f.src)});
+ r.sort({new:(a,b)=>a.age-b.age,price:(a,b)=>est(a).mid-est(b).mid,alpha:(a,b)=>b.a-a.a,exp:(a,b)=>a.days-b.days}[f.sort]);
+ return {r,html:r.length?r.map(card).join(''):`<div class="empty">${t('none')}<br><br><button class="btn sm" data-act="reset">${t('reset')}</button></div>`};
+}
+function card(o){
+ const e=est(o),m=FM[o.f],mb=myBid(o);
+ return `<article class="card"><div class="ch"><div><h3>${esc(o.v)}</h3><p class="sub">${m.reg} · ${esc(m.city)}</p></div>${src(o)}</div>
+ <div class="figs"><div><b>${num(o.kg)}</b><span>${t('avail')}</span></div><div><b>${num(o.a,1)} %</b><span>${t('alpha')}</span></div><div><b>${o.form==='t90'?'T90':t('fm_'+o.form)}</b><span>${t('form')}</span></div></div>
+ <div class="tags">${o.org?`<span class="tag org">${t('org')}</span>`:''}${o.seal?`<span class="tag">${t('seal')}</span>`:''}<span class="tag">${t('crop')} ${o.year}</span><span class="tag">${ago(o.age)}</span>${o.age<3?`<span class="new">${S.lang==='de'?'Neu':'New'}</span>`:''}</div>
+ ${mb?`<p class="note">${t('myP',{p:eur(mb.p),kg:num(mb.kg)})}</p>`:''}
+ <div class="cf"><div class="pr"><span class="estl">${t('estL')}</span>${rng(e)}<small>/kg</small></div><div class="ex${o.days<=3?' hot':''}">${exp(o)}</div></div>
+ <button class="btn pri" data-act="open" data-id="${o.id}">${t('details')}</button></article>`;
+}
+function market(){
+ const {r,html}=list();
+ return `<div class="mk">${filters()}<section><div class="rh"><h2 id="cnt">${r.length===1?t('result1'):t('results',{n:r.length})}</h2>
+ <label class="fine" for="fs">${t('sort')}</label><select id="fs" data-f="sort">${['new','price','alpha','exp'].map(s=>`<option value="${s}"${S.f.sort===s?' selected':''}>${t('s_'+s)}</option>`).join('')}</select></div>
+ <div class="grid" id="res">${html}</div></section></div>`;
+}
+function refresh(){const {r,html}=list();$('#res').innerHTML=html;$('#cnt').textContent=r.length===1?t('result1'):t('results',{n:r.length})}
+function howBox(o,e){
+ const nm=esc(o.v),base=e.kind==='a'?`<tr><td>${t('e_base',{v:nm})}<br><span class="fine">${t('e_alpha',{a:num(o.a,1)})}</span></td><td>${eur(e.base)} ±10 %</td></tr>`:e.kind==='x'?`<tr><td>${t('e_base',{v:nm})} <em>${t('e_none')}</em></td><td>${eur(e.base)} ±10 %</td></tr>`:e.base!=null?`<tr><td>${t('e_base',{v:nm})}</td><td>${eur(e.base)} ±10 %</td></tr>`:`<tr><td>${t('e_base',{v:nm})}</td><td>${eur(e.b[0])} – ${eur(e.b[1])}</td></tr>`;
+ return `<div class="box"><h3>${t('how')}</h3><table class="ft">${base}${e.f.map(([k,p,x])=>`<tr><td>${t(k,x)} <em>${t('assume')}</em></td><td>${p>0?'+':'−'}${num(Math.abs(p)*100)} %</td></tr>`).join('')}<tr class="res"><td>${t('e_res')}</td><td>${rng(e)}</td></tr></table>
+ <p class="fine" style="margin-top:8px">${t('srcNote')} <a href="${SRC_URL}" target="_blank" rel="noopener">${t('srcLink')}</a></p></div>`;
+}
+function detail(o){
+ const e=est(o),m=FM[o.f],mb=myBid(o),kg=mb?mb.kg:o.kg,p=mb?mb.p:e.mid,step=o.kg>=100?50:o.kg;
+ modal(`<h2>${esc(o.v)} · ${num(o.kg)} kg</h2><p class="sub">${m.reg} · ${esc(m.city)} · ${src(o)}</p>
+ <div class="dt"><div><dl>
+ <dt>${t('variety')}</dt><dd>${esc(o.v)}</dd><dt>${t('region')}</dt><dd>${m.reg}</dd><dt>${t('city')}</dt><dd>${esc(m.city)}</dd><dt>${t('qty')}</dt><dd>${num(o.kg)} kg</dd><dt>${t('crop')}</dt><dd>${o.year}</dd><dt>${t('form')}</dt><dd>${t('fm_'+o.form)}</dd><dt>${t('alpha')}</dt><dd>${num(o.a,1)} %</dd>
+ <dt>${t('org')}</dt><dd>${o.org?'✓':'–'}</dd><dt>${t('seal')}</dt><dd>${o.seal?'✓':'–'}</dd><dt>${t('source')}</dt><dd>${t(o.src)}</dd><dt>${t('created')}</dt><dd>${ago(o.age)}</dd><dt>${t('valid')}</dt><dd>${exp(o)}</dd></dl>
+ <p class="note" style="margin-top:14px">${t('anon')}</p>${howBox(o,e)}</div>
+ <div><div class="side"><h3>${mb?t('bidChange'):t('bidT')}</h3>
+ <div><span class="estl">${t('estL')}</span><div class="pr">${rng(e)}<small>/kg</small></div></div>
+ <div class="rbar"><i style="left:${(e.lo-e.lo*.7)/(e.hi*1.3-e.lo*.7)*100}%;right:${(e.hi*1.3-e.hi)/(e.hi*1.3-e.lo*.7)*100}%"></i><span id="rmk"></span></div>
+ <label class="fine">${t('bidP')}<input type="number" id="cp" step="0.05" min="0.05" value="${p.toFixed(2)}" data-lo="${e.lo}" data-hi="${e.hi}"></label><p class="fine" id="rpos"></p>
+ <label class="fg" for="qty" style="margin:0"><span style="display:flex;justify-content:space-between;font-weight:600;font-size:14px">${t('qty')} <output id="oq">${num(kg)} kg</output></span><input type="range" id="qty" min="${step}" max="${o.kg}" step="${step}" value="${kg}"></label>
+ <div class="tot"><span>${t('total')}</span><b id="qt"></b></div>
+ <label class="fine">${t('bidNoteL')}<textarea id="cm" maxlength="500">${esc(mb?.note||'')}</textarea></label>
+ <button class="btn pri" data-act="bid" data-id="${o.id}">${t('bidBtn')}</button><p class="fine">${t('bidNote')}</p></div></div></div>`,true);updBid();
+}
+function updBid(){const cp=$('#cp'),q=$('#qty');if(!cp||!q)return;const p=+cp.value,lo=+cp.dataset.lo,hi=+cp.dataset.hi,a=lo*.7,b=hi*1.3;$('#rmk').style.left=Math.min(100,Math.max(0,(p-a)/(b-a)*100))+'%';$('#qt').textContent=eur(p*+q.value);const r=$('#rpos');r.textContent=p<lo?t('below'):p>hi?t('above'):t('inR');r.className='fine '+(p<lo?'lo':p>hi?'hi':'ok')}
+function bids(){
+ const os=S.offers.filter(myBid).sort((a,b)=>myBid(a).age-myBid(b).age);
+ if(!os.length)return `<div class="empty">${t('noBids')}</div>`;
+ return `<div class="rh"><h2>${t('bidsT')}</h2></div>`+os.map(o=>{const x=myBid(o),m=FM[o.f],s=x.kg*x.p;
+  if(x.st==='won')return `<article class="won"><div class="fh"><h3>${t('wonT',{kg:num(x.kg),v:esc(o.v)})}</h3><span class="badge b-won">${t('st_won')}</span></div>
+  <dl><dt>${t('contact')}</dt><dd>${esc(m.n)}, ${esc(m.farm)}, ${esc(m.city)}</dd><dt>${t('fphone')}</dt><dd>${m.tel}</dd><dt>${t('sum')}</dt><dd>${num(x.kg)} kg × ${eur(x.p)} = ${eur(s)}</dd><dt>${t('comm')}</dt><dd>${eur(s*.05)}</dd></dl>
+  <p class="fine" style="margin-top:10px">${t('direct')}</p></article>`;
+  return `<article class="bidrow"><div class="fh"><h3>${esc(o.v)} · ${num(o.kg)} kg</h3><span class="badge b-${x.st}">${t('st_'+x.st)}</span></div>
+  <div class="ff"><span>${m.reg} · ${esc(m.city)}</span><span>${t('bid')}: <b>${eur(x.p)}</b>/kg × ${num(x.kg)} kg = <b>${eur(s)}</b></span><span>${t('estS')}: ${rng(est(o))}/kg</span></div>
+  ${x.st==='pending'&&o.st==='open'?`<div class="acts"><button class="btn sm" data-act="open" data-id="${o.id}">${t('bidChange')}</button></div>`:''}</article>`}).join('');
+}
+
+/* ---------- farmer ---------- */
+function farmer(){
+ const mine=S.offers.filter(o=>o.f==='f1'),rank={open:0,sold:1,expired:2,withdrawn:3};
+ mine.sort((a,b)=>rank[a.st]-rank[b.st]||a.age-b.age);
+ const open=mine.filter(o=>o.st==='open'),won=mine.flatMap(o=>o.bids.filter(x=>x.st==='won'));
+ const sms=S.out.filter(x=>x.ch==='sms'&&x.to===FM.f1.tel).slice().reverse();
+ return `<div class="rh"><h2>${t('myOffers')}</h2><span class="fine">${FM.f1.n} · ${FM.f1.farm}, ${FM.f1.city} (${FM.f1.reg})</span>
+ <button class="btn lup" data-act="call"><svg class="i"><use href="#i-phone"/></svg>${t('simCall')}</button><button class="btn pri" data-act="newO">+ ${t('newOffer')}</button></div>
+ <div class="kpi"><div><b>${open.length}</b><span>${t('k_open')}</span></div><div><b>${num(open.reduce((s,o)=>s+o.kg,0))}</b><span>${t('k_kg')}</span></div><div><b>${open.reduce((s,o)=>s+best(o).length,0)}</b><span>${t('k_bids')}</span></div><div><b>${eur(won.reduce((s,x)=>s+x.kg*x.p,0))}</b><span>${t('k_rev')}</span></div></div>
+ <div class="fv"><section>${mine.map(frow).join('')}</section>
+ <aside class="msgs"><h3>${t('msgs')}</h3>${sms.length?sms.map(x=>`<div class="msg"><small>SMS · ${ago(x.age)}</small>${esc(x.body)}</div>`).join(''):`<p class="fine">${t('noMsgs')}</p>`}</aside></div>`;
+}
+function frow(o){
+ const e=est(o),pb=best(o),w=o.bids.find(x=>x.st==='won');
+ const b=(a,l,cls='')=>`<button class="btn sm ${cls}" data-act="${a}" data-id="${o.id}">${l}</button>`;
+ const acts={open:b('edit',t('edit'))+b('ext',t('extend'))+b('wd',t('withdraw'),'dan'),expired:b('rel',t('relist'),'pri'),withdrawn:b('rel',t('relist'),'pri'),sold:''}[o.st];
+ return `<article class="frow s-${o.st}"><div class="fh"><h3>${esc(o.v)} <span class="fm">${t('fm_'+o.form)} · ${num(o.a,1)} % α · ${t('crop')} ${o.year}${o.org?' · '+t('org'):''}</span></h3><span class="badge b-${o.st}">${t('st_'+o.st)}</span>${src(o)}</div>
+ <div class="ff"><span><b>${num(o.kg)}</b> kg</span>${o.idea?`<span>${t('idea')}: <b>${eur(o.idea)}</b>/kg (${t('ideaS')})</span>`:''}<span>${t('estS')}: <b>${rng(e)}</b>/kg</span>${o.st==='open'?`<span>${exp(o)}</span>`:''}<span>${ago(o.age)}</span></div>
+ ${o.st==='open'?(pb.length?pb.map((x,j)=>`<div class="ctr"><span>${j===0?'<b>'+t('best')+':</b> ':''}${t('bidIn',{b:esc(by(x.b).n),kg:num(x.kg),p:eur(x.p)})}</span><button class="btn sm pri" data-act="sell" data-id="${o.id}" data-b="${x.b}">${t('acc')}</button></div>`).join(''):`<p class="fine" style="margin-top:8px">${t('noBidsF',{n:o.m.filter(m=>by(m.b).mail).length})}</p>`):''}
+ ${w?`<p class="note good" style="margin-top:10px">${t('soldTo',{b:esc(by(w.b).n),kg:num(w.kg),p:eur(w.p),s:eur(w.kg*w.p),c:eur(w.kg*w.p*.05)})}</p>`:''}
+ ${acts?`<div class="acts">${acts}</div>`:''}</article>`;
+}
+
+/* ---------- team ---------- */
+function team(){
+ if(S.tab==='reg')return registry();
+ if(S.tab==='out')return outbox();
+ const os=S.offers.slice().sort((a,b)=>a.age-b.age);
+ const req=os.reduce((s,o)=>s+o.m.filter(m=>mst(o,m)!=='matched').length,0),nb=os.reduce((s,o)=>s+o.bids.length,0);
+ return `<div class="kpi"><div><b>${os.filter(o=>o.st==='open').length}</b><span>${t('tk_off')}</span></div><div><b>${req}</b><span>${t('tk_req')}</span></div><div><b>${nb}</b><span>${t('tk_bids')}</span></div><div><b>${os.filter(o=>o.st==='sold').length}</b><span>${t('tk_sold')}</span></div></div>
+ <div class="rh"><h2>${t('t_over')}</h2></div>`+os.map((o,i)=>{const m=FM[o.f],e=est(o);
+ return `<details class="off2"${i===0?' open':''}><summary><b>${esc(o.v)} · ${num(o.kg)} kg</b><span class="badge b-${o.st}">${t('st_'+o.st)}</span>${src(o)}<span class="fine">${esc(m.n)}, ${esc(m.city)} · ${m.tel} · ${o.idea?t('ideaT')+' '+eur(o.idea)+' · ':''}${t('estS')} ${rng(e)} · ${ago(o.age)}</span></summary>
+ <div class="inner"><div class="scroll"><table class="tt"><thead><tr><th>${t('buyer')}</th><th>${t('type')}</th><th>${t('prio')}</th><th>${t('reason')}</th><th>${t('status')}</th><th>${t('bid')}</th></tr></thead><tbody>
+ ${o.m.map(x=>{const b=by(x.b),s=mst(o,x),bd=o.bids.find(y=>y.b===x.b);return `<tr><td>${esc(b.n)}<br><span class="fine">${esc(b.city)}, ${esc(b.co)}</span></td><td>${t('ty_'+b.ty)}</td><td>${'ABC'[b.pr-1]}</td><td>${esc(x.reason)}</td><td><span class="badge b-${s}">${t('m_'+s)}</span></td><td class="n">${bd?eur(bd.p)+' × '+num(bd.kg)+' kg':'–'}</td></tr>`}).join('')}
+ </tbody></table></div>${o.st==='open'?`<div class="acts"><button class="btn sm" data-act="again" data-id="${o.id}">${t('reqAgain')}</button></div>`:''}</div></details>`}).join('');
+}
+function registry(){
+ return `<div class="rh"><h2>${t('t_reg')}</h2><button class="btn sm" data-act="imp">${t('imp')}</button></div><p class="fine" style="margin-bottom:12px">${t('regX')}</p>
+ <div class="scroll"><table class="tt"><thead><tr><th>${t('buyer')}</th><th>${t('type')}</th><th>${t('city')}</th><th>${t('prio')}</th><th>${t('variety')}</th><th>${t('email')}</th><th>${t('active')}</th></tr></thead><tbody>
+ ${B.map(b=>`<tr class="${b.on?'':'off'}"><td><b>${esc(b.n)}</b>${b.src?`<br><span class="fine">Open Brewery DB</span>`:''}</td><td>${t('ty_'+b.ty)}</td><td>${esc(b.city)}, ${esc(b.co)}</td>
+ <td><select data-prio="${b.id}" aria-label="${t('prio')} ${esc(b.n)}">${[1,2,3].map(p=>`<option value="${p}"${b.pr===p?' selected':''}>${'ABC'[p-1]}</option>`).join('')}</select></td>
+ <td>${b.vars.length?b.vars.map(esc).join(', '):t('varsAll')}</td><td>${b.mail?esc(b.mail):`<span class="fine">${t('noMail')}</span>`}</td>
+ <td><label class="ck"><input type="checkbox" data-on="${b.id}"${b.on?' checked':''} aria-label="${t('active')} ${esc(b.n)}"></label></td></tr>`).join('')}</tbody></table></div>`;
+}
+function outbox(){
+ return `<div class="rh"><h2>${t('t_out')}</h2></div><p class="fine" style="margin-bottom:8px">${t('outX')}</p>`+S.out.slice().reverse().map(x=>`<div class="ob"><span class="ch2 ${x.ch}">${x.ch==='sms'?'SMS':'E-Mail'}</span><div><b>${t('to')}: ${esc(x.to)}</b> <span class="fine">· ${ago(x.age)} · <span class="badge b-dry">${t('dry')}</span></span>${x.subj?`<br>${esc(x.subj)}`:''}<div class="body">${esc(x.body)}</div></div></div>`).join('');
+}
+
+function render(){
+ document.documentElement.lang=S.lang;
+ const ok={buyer:['market','bids'],farmer:['mine'],team:['over','reg','out']}[S.role];
+ if(!ok.includes(S.tab))S.tab=ok[0];
+ $('#app').innerHTML=header()+`<main class="wrap">${S.role==='farmer'?farmer():S.role==='team'?team():S.tab==='bids'?bids():market()}</main>`;
+}
+function publishNew(o){S.offers.push(o);request(o);smsNew(o,o.m.filter(m=>by(m.b).mail).length);return o.m.filter(m=>by(m.b).mail).length}
+const formHtml=(o,isNew)=>`<div class="form">
+ ${isNew?`<label class="full">${t('variety')}<select id="nv">${VAR.map(v=>`<option${v==='Perle'?' selected':''}>${v}</option>`).join('')}</select></label>
+ <label>${t('form')}<select id="nf">${FORMS.map(f=>`<option value="${f}"${f==='t90'?' selected':''}>${t('fm_'+f)}</option>`).join('')}</select></label><label>${t('yearL')}<select id="ny"><option>2026</option><option>2025</option></select></label>`:''}
+ <label>${t('kgL')}<input type="number" id="nk" step="50" min="50" value="${o.kg}"></label><label>${t('alphaL')}<input type="number" id="na" step="0.1" min="0" value="${o.a}"></label>
+ <label>${t('ideaL')}<input type="number" id="np" step="0.1" min="0" value="${o.idea??''}"></label><label>${t('days')}<input type="number" id="nd" min="1" value="${Math.max(o.days,1)}"></label>
+ ${isNew?`<label class="full">${t('cityL')}<input type="text" value="${FM.f1.city} (${FM.f1.reg})" disabled></label>`:''}
+ <label class="ck"><input type="checkbox" id="no"${o.org?' checked':''}>${t('org')}</label><label class="ck"><input type="checkbox" id="ns"${o.seal?' checked':''}>${t('seal')}</label></div>`;
+
+const ACT={
+ close:closeM,
+ info:b=>{const pop=$('#pop'),open=b.getAttribute('aria-expanded')==='true';hidePop();if(open)return;const [h,x]=L[S.lang].qInfo;pop.innerHTML='';const bb=document.createElement('b');bb.textContent=h;pop.append(bb,x);pop.hidden=false;b.setAttribute('aria-expanded','true');const r=b.getBoundingClientRect(),w=pop.offsetWidth,ht=pop.offsetHeight;let tp=r.bottom+8;if(tp+ht>innerHeight-12)tp=Math.max(12,r.top-ht-8);pop.style.left=Math.min(Math.max(12,r.left+r.width/2-w/2),innerWidth-w-12)+'px';pop.style.top=tp+'px'},
+ set:b=>{S[b.dataset.k]=b.dataset.v;closeM();render()},
+ chip:b=>{const a=S.f[b.dataset.k],v=b.dataset.v,i=a.indexOf(v);i<0?a.push(v):a.splice(i,1);b.setAttribute('aria-pressed',i<0);refresh()},
+ srcf:b=>{S.f.src=b.dataset.v;b.parentNode.querySelectorAll('.chip').forEach(c=>c.setAttribute('aria-pressed',c===b));refresh()},
+ reset:()=>{S.f={q:'',v:'',reg:[],form:[],alpha:0,kg:0,price:20,org:false,src:'all',sort:S.f.sort};render()},
+ open:(b,o)=>detail(o),
+ bid:(b,o)=>{const p=Math.round(+$('#cp').value*100)/100,kg=+$('#qty').value,note=$('#cm').value.trim().slice(0,500);if(!(p>0&&kg>0)){toast(t('err'));return}
+  let x=myBid(o);const ch=!!x;if(!x){x=bid(ME,p,kg,'pending',0);o.bids.push(x)}Object.assign(x,{p,kg,note,age:0});
+  if(!o.m.some(m=>m.b===ME))o.m.push({b:ME,reason:'Gebot über den Marktplatz'});
+  send('sms',FM[o.f].tel,`Neues Gebot für Ihre ${o.v}: ${deEur(p)}/kg für ${kg.toLocaleString('de-DE')} kg von Brauerei Sonnenhang (Brauerei). Alle Gebote: https://hops-genommen.example/p/${o.id}`);
+  closeM();render();toast(ch?t('t_bidc'):t('t_bid'))},
+ sell:(b,o)=>{const x=o.bids.find(y=>y.b===b.dataset.b),n=by(x.b).n;modal(`<h2>${t('sellT')}</h2><p>${t('sellX',{kg:num(x.kg),v:esc(o.v),b:esc(n),p:eur(x.p),s:eur(x.kg*x.p)})}</p><div class="acts"><button class="btn pri" data-act="sellok" data-id="${o.id}" data-b="${x.b}">${t('sellY')}</button><button class="btn" data-act="close">${t('cancel')}</button></div>`)},
+ sellok:(b,o)=>{const x=o.bids.find(y=>y.b===b.dataset.b),w=by(x.b),f=FM[o.f];o.bids.forEach(y=>{if(y.st==='pending')y.st=y===x?'won':'lost'});o.st='sold';
+  send('email',w.mail,`Guten Tag ${w.n},\n\nder Pflanzer hat Ihr Gebot angenommen: ${x.kg.toLocaleString('de-DE')} kg ${o.v}, Ernte ${o.year}, ${fmD(o.form)}, zu ${deEur(x.p)}/kg.\nBitte melden Sie sich zur Abwicklung direkt beim Pflanzer:\n${f.n}, ${f.farm}, ${f.city}, ${f.tel}\n\nIhre Provision an hops genommen (5 % der Kaufsumme, zahlbar von Ihnen als Käufer): ${deEur(x.kg*x.p*.05)}\n\nViele Grüße\nHops genommen`,`Zuschlag: ${o.v} aus ${f.city}`);
+  o.bids.filter(y=>y.st==='lost').forEach(y=>{const l=by(y.b);if(l.mail)send('email',l.mail,`Guten Tag ${l.n},\n\ndas Angebot ${o.v} aus der ${f.reg} ist vergeben. Danke für Ihr Gebot.\n\nViele Grüße\nHops genommen`,`Vergeben: ${o.v} aus der ${f.reg}`)});
+  send('sms',f.tel,`Verkauft! ${x.kg.toLocaleString('de-DE')} kg ${o.v} an ${w.n} zu ${deEur(x.p)}/kg. ${w.n} meldet sich zur Abwicklung.`);
+  closeM();render();toast(t('t_sold',{b:w.n}))},
+ ext:(b,o)=>{o.days+=14;render();toast(t('t_ext'))},
+ wd:(b,o)=>modal(`<h2>${t('wT')}</h2><p>${t('wX')}</p><div class="acts"><button class="btn pri" data-act="wdok" data-id="${o.id}">${t('withdraw')}</button><button class="btn" data-act="close">${t('cancel')}</button></div>`),
+ wdok:(b,o)=>{o.st='withdrawn';closeM();render();toast(t('t_wd'))},
+ rel:(b,o)=>{o.st='open';o.days=14;o.age=0;render();toast(t('t_rel'))},
+ edit:(b,o)=>modal(`<h2>${t('editT')}</h2><p class="sub">${esc(o.v)} · ${t('fm_'+o.form)} · ${o.year}</p>${formHtml(o,false)}<div class="acts"><button class="btn pri" data-act="esave" data-id="${o.id}">${t('saveB')}</button><button class="btn" data-act="close">${t('cancel')}</button></div>`),
+ esave:(b,o)=>{const kg=+$('#nk').value;if(!(kg>0)){toast(t('err'));return}o.kg=kg;o.a=+$('#na').value||o.a;o.idea=+$('#np').value||null;o.days=+$('#nd').value||o.days;o.org=$('#no').checked;o.seal=$('#ns').checked;closeM();render();toast(t('t_saved'))},
+ newO:()=>modal(`<h2>${t('newT')}</h2>${formHtml({kg:500,a:7.5,idea:null,days:14},true)}<div class="acts"><button class="btn pri" data-act="nsave">${t('publish')}</button><button class="btn" data-act="close">${t('cancel')}</button></div>`),
+ nsave:()=>{const kg=+$('#nk').value;if(!(kg>0)){toast(t('err'));return}
+  const o=mk(S.seq++,'f1',$('#nv').value,$('#nf').value,kg,+$('#ny').value,+$('#na').value||0,+$('#np').value||null,'web','open',+$('#nd').value||14,0,{org:$('#no').checked,seal:$('#ns').checked});
+  const n=publishNew(o);closeM();render();toast(t('t_pub',{n}))},
+ call:()=>{const lines=L[S.lang].tr;let i=0;
+  modal(`<h2>${t('callT')}</h2><p class="fine">${t('callX')}</p><div class="tr" id="tr"></div><div id="ex"></div>`);
+  const add=()=>{const tr=$('#tr');if(!tr)return clearInterval(timer);const [w,x]=lines[i++];const p=document.createElement('p');p.className=w;p.innerHTML=`<b>${w==='ag'?t('ag'):t('you')}</b>`;p.append(x);tr.append(p);
+   if(i>=lines.length){clearInterval(timer);const o=mk(S.seq++,'f1','Perle','t90',800,2026,7.4,3,'phone','open',14,0);const n=publishNew(o);render();
+    $('#ex').innerHTML=`<p class="note good">${t('callDone',{n})}</p><div class="acts"><button class="btn pri" data-act="set" data-k="role" data-v="team">${t('toTeam')}</button><button class="btn" data-act="close">${t('close')}</button></div>`}};
+  if(matchMedia('(prefers-reduced-motion: reduce)').matches){while(i<lines.length)add()}else{add();timer=setInterval(add,700)}},
+ again:(b,o)=>{const n=request(o,o.m.length+3).length;render();toast(n?t('t_req',{n}):t('t_req0'))},
+ imp:()=>{if(S.imp){toast(t('t_imp0'));return}S.imp=true;B.push({id:'b9',n:'Bergbräu Ammersee',ty:'brauerei',city:'Dießen am Ammersee',co:'Deutschland',pr:3,vars:[],mail:'',on:true,src:'obdb'},{id:'b10',n:'Klosterbräu am Inn',ty:'brauerei',city:'Rosenheim',co:'Deutschland',pr:3,vars:[],mail:'',on:true,src:'obdb'});render();toast(t('t_imp',{n:2}))}
+};
+
+addEventListener('scroll',hidePop,true);
+document.addEventListener('click',e=>{if(!e.target.closest('#pop')&&!e.target.closest('.ib'))hidePop();const b=e.target.closest('[data-act]');if(!b)return;if(b.dataset.act!=='info')hidePop();const fn=ACT[b.dataset.act];if(fn)fn(b,b.dataset.id?byId(+b.dataset.id):null,e)});
+document.addEventListener('input',e=>{const el=e.target,k=el.dataset.f;
+ if(el.id==='qty'||el.id==='cp'){if(el.id==='qty')$('#oq').textContent=num(+el.value)+' kg';updBid();return}
+ if(!k)return;S.f[k]=el.type==='checkbox'?el.checked:el.type==='range'?+el.value:el.value;
+ if(k==='alpha')$('#oa').textContent=num(S.f.alpha,1)+' %';if(k==='kg')$('#ok').textContent=num(S.f.kg)+' kg';if(k==='price')$('#op').textContent=eur(S.f.price)+'/kg';refresh()});
+document.addEventListener('change',e=>{const el=e.target;if(el.dataset.prio){by(el.dataset.prio).pr=+el.value;render()}if(el.dataset.on){by(el.dataset.on).on=el.checked;render()}});
+document.addEventListener('keydown',e=>{if(e.key!=='Escape')return;if(!$('#pop').hidden){hidePop();return}if(!$('#modal').hidden)closeM()});
+render();
+}
+</script>
+</body>
+</html>
