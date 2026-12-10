@@ -23,4 +23,4 @@ The number is borrowed from Walkahead: do not release it, do not cancel it.
 ## Backend
 - Live: https://hopps-platform.winter-cloud-bb07.workers.dev (worker `hopps-platform`, D1 `hopps-db` = `5bfc2217-d068-4435-9655-ee7dde3e1317`)
 - Tool `createOffer`: `POST /offers` with JSON `farmerName, farmerPhone, region, variety, quantityKg, harvestYear, alphaPercent?, priceIdeaEurPerKg?`. `form` defaults to `Rohhopfen`, `uncontracted` to `true`; send `uncontracted: false` only if the grower says the hops are under contract (backend answers `422` with a `text` to read out)
-- Prompt: three questions and one confirmation, see the script in `docs/FLOW.md` (step 1). Ask for the quantity „noch ohne Abnehmer“, no separate contract question
+- Prompt: the call flows (start, Call A new offer, Call B bids and acceptance) are in `docs/FLOW.md`, section "Phone agent: call flows". Call `getBids` with the caller ID at the start of every call

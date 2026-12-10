@@ -429,6 +429,7 @@ async function getBidsForPhone(req: Request): Promise<Response> {
 				: `Für ${offerLine(toOffer(o))} gibt es noch kein Gebot.`;
 		result.push({
 			offerId: o.id,
+			farmerName: o.farmer_name, // for the greeting at call start
 			text,
 			sold: Boolean(sold),
 			// For the acceptBid tool call: ID of the best bid
