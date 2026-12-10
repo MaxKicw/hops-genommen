@@ -29,6 +29,8 @@ On top, the world market is **structurally oversupplied**. Traders and brewers h
 
 **We don't replace the trader, we bring several to the table.**
 
+> **Status 2026-12-10, demo:** WhatsApp is built and tested in the backend but **not activated** (no Meta setup, not enough time). It runs as a dry run, messages only appear in the outbox. The phone agent does not ask for WhatsApp. Emails to buyers are **never sent**, only shown in the outbox. See issue #1.
+
 ## The solution
 
 No form, no app, one call (or one WhatsApp):

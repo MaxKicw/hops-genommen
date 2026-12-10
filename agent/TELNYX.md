@@ -5,9 +5,10 @@
 - **Assigned to:** TeXML app `3111779911665190490` of the AI Assistant
 - **Assistant:** `hopps-hopfenmakler` (`assistant-36eb4dae-f256-433c-bfe9-5b6822ad47c0`), model Kimi-K2.6, voice Viktoria (de-DE)
 - **Transcription:** `deepgram/flux`, language German, keyterm boost: Hallertau, Perle, Herkules, Hallertauer Tradition, Mandarina Bavaria, Zentner, Dolden, Pellets, Hopfen, Spalt, Tettnang, Hersbruck
-- **Prompt (German):** asks for the name again, lets the caller spell it if needed, doesn't get stuck; 1 Zentner = 50 kg; asks for WhatsApp consent; knows the caller ID via `{{telnyx_end_user_target}}`
+- **Prompt (German):** asks for the name again, lets the caller spell it if needed, doesn't get stuck; 1 Zentner = 50 kg; German and English (switches when the caller speaks English); knows the caller ID via `{{telnyx_end_user_target}}`; **no WhatsApp question for the demo** (`whatsappOptIn = false`), tells the caller to call again and ask for bids. Prompt version "Deutsch/Englisch + Gebote, ohne WhatsApp"
 
 ## Open
+- Transcription is still `de`: for English callers set it to `multi` in the portal (Voice tab), then retest German
 - Recording off, or an announcement at the start (currently on, mp3)
 - Create webhook tool `createOffer` in the portal (URL see backend below), call it in the prompt after confirmation
 - Create webhook tool `getBids`: `POST /tools/get-bids` with `{ "farmerPhone": "<caller ID>" }`. When the caller asks "Gibt es schon Gebote?", the agent calls the tool and reads out the `text` field
