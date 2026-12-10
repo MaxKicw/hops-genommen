@@ -253,7 +253,7 @@ const ago=h=>h<1?t('ago_0'):h<24?t('ago_h',{n:h}):h<36?t('ago_1'):t('ago_d',{n:M
 const exp=o=>o.days<=0?t('expired'):o.days===1?t('exp1'):t('expIn',{n:o.days});
 const by=id=>B.find(b=>b.id===id);
 const byId=id=>S.offers.find(o=>o.id===id);
-const src=o=>`<span class="src ${o.src}"><svg class="i"><use href="#i-${o.src}"/></svg>${t(o.src)}</span>`;
+const src=o=>`<span class="src ${esc(o.src)}"><svg class="i"><use href="#i-${esc(o.src)}"/></svg>${esc(t(o.src))}</span>`;
 const fmD=f=>({roh:'Rohhopfen',dolde:'Dolden',t90:'Pellets T90',ext:'Extrakt'})[f];
 const line=o=>`${o.kg.toLocaleString('de-DE')} kg ${o.v}, Ernte ${o.year}, ${fmD(o.form)}`;
 const toast=m=>{const d=document.createElement('div');d.className='toast';d.textContent=m;$('#toasts').append(d);setTimeout(()=>d.remove(),4200)};
@@ -319,7 +319,7 @@ function list(){
 }
 function card(o){
  const e=est(o),m=FM[o.f],mb=myBid(o);
- return `<article class="card${o.fresh?' fresh':''}"><div class="ch"><div><h3>${esc(o.v)}</h3><p class="sub">${m.reg} · ${esc(m.city)}</p></div>${src(o)}</div>
+ return `<article class="card${o.fresh?' fresh':''}"><div class="ch"><div><h3>${esc(o.v)}</h3><p class="sub">${esc(m.reg)} · ${esc(m.city)}</p></div>${src(o)}</div>
  <div class="figs"><div><b>${num(o.kg)}</b><span>${t('avail')}</span></div><div><b>${o.a?num(o.a,1)+' %':'–'}</b><span>${t('alpha')}</span></div><div><b>${o.form==='t90'?'T90':t('fm_'+o.form)}</b><span>${t('form')}</span></div></div>
  <div class="tags">${o.org?`<span class="tag org">${t('org')}</span>`:''}${o.seal?`<span class="tag">${t('seal')}</span>`:''}<span class="tag">${t('crop')} ${o.year}</span><span class="tag">${ago(o.age)}</span>${o.age<3?`<span class="new">${S.lang==='de'?'Neu':'New'}</span>`:''}</div>
  ${mb?`<p class="note">${t('myP',{p:eur(mb.p),kg:num(mb.kg)})}</p>`:''}
@@ -340,9 +340,9 @@ function howBox(o,e){
 }
 function detail(o){
  const e=est(o),m=FM[o.f],mb=myBid(o),kg=mb?mb.kg:o.kg,p=mb?mb.p:e.mid,step=o.kg>=100?50:o.kg;
- modal(`<h2>${esc(o.v)} · ${num(o.kg)} kg</h2><p class="sub">${m.reg} · ${esc(m.city)} · ${src(o)}</p>
+ modal(`<h2>${esc(o.v)} · ${num(o.kg)} kg</h2><p class="sub">${esc(m.reg)} · ${esc(m.city)} · ${src(o)}</p>
  <div class="dt"><div><dl>
- <dt>${t('variety')}</dt><dd>${esc(o.v)}</dd><dt>${t('region')}</dt><dd>${m.reg}</dd><dt>${t('city')}</dt><dd>${esc(m.city)}</dd><dt>${t('qty')}</dt><dd>${num(o.kg)} kg</dd><dt>${t('crop')}</dt><dd>${o.year}</dd><dt>${t('form')}</dt><dd>${t('fm_'+o.form)}</dd><dt>${t('alpha')}</dt><dd>${o.a?num(o.a,1)+' %':'–'}</dd>
+ <dt>${t('variety')}</dt><dd>${esc(o.v)}</dd><dt>${t('region')}</dt><dd>${esc(m.reg)}</dd><dt>${t('city')}</dt><dd>${esc(m.city)}</dd><dt>${t('qty')}</dt><dd>${num(o.kg)} kg</dd><dt>${t('crop')}</dt><dd>${o.year}</dd><dt>${t('form')}</dt><dd>${t('fm_'+o.form)}</dd><dt>${t('alpha')}</dt><dd>${o.a?num(o.a,1)+' %':'–'}</dd>
  <dt>${t('org')}</dt><dd>${o.org?'✓':'–'}</dd><dt>${t('seal')}</dt><dd>${o.seal?'✓':'–'}</dd><dt>${t('source')}</dt><dd>${t(o.src)}</dd><dt>${t('created')}</dt><dd>${ago(o.age)}</dd><dt>${t('valid')}</dt><dd>${exp(o)}</dd></dl>
  <p class="note" style="margin-top:14px">${t('anon')}</p>${howBox(o,e)}</div>
  <div><div class="side"><h3>${mb?t('bidChange'):t('bidT')}</h3>
@@ -363,10 +363,10 @@ function bids(){
  if(!os.length)return `<div class="empty">${t('noBids')}</div>`;
  return `<div class="rh"><h2>${t('bidsT')}</h2></div>`+os.map(o=>{const x=myBid(o),m=FM[o.f],s=x.kg*x.p;
   if(x.st==='won')return `<article class="won"><div class="fh"><h3>${t('wonT',{kg:num(x.kg),v:esc(o.v)})}</h3><span class="badge b-won">${t('st_won')}</span></div>
-  <dl><dt>${t('contact')}</dt><dd>${esc(m.n)}, ${esc(m.farm)}, ${esc(m.city)}</dd><dt>${t('fphone')}</dt><dd>${m.tel}</dd><dt>${t('sum')}</dt><dd>${num(x.kg)} kg × ${eur(x.p)} = ${eur(s)}</dd><dt>${t('comm')}</dt><dd>${eur(s*.05)}</dd></dl>
+  <dl><dt>${t('contact')}</dt><dd>${esc(m.n)}, ${esc(m.farm)}, ${esc(m.city)}</dd><dt>${t('fphone')}</dt><dd>${esc(m.tel)}</dd><dt>${t('sum')}</dt><dd>${num(x.kg)} kg × ${eur(x.p)} = ${eur(s)}</dd><dt>${t('comm')}</dt><dd>${eur(s*.05)}</dd></dl>
   <p class="fine" style="margin-top:10px">${t('direct')}</p></article>`;
   return `<article class="bidrow"><div class="fh"><h3>${esc(o.v)} · ${num(o.kg)} kg</h3><span class="badge b-${x.st}">${t('st_'+x.st)}</span></div>
-  <div class="ff"><span>${m.reg} · ${esc(m.city)}</span><span>${t('bid')}: <b>${eur(x.p)}</b>/kg × ${num(x.kg)} kg = <b>${eur(s)}</b></span><span>${t('estS')}: ${rng(est(o))}/kg</span></div>
+  <div class="ff"><span>${esc(m.reg)} · ${esc(m.city)}</span><span>${t('bid')}: <b>${eur(x.p)}</b>/kg × ${num(x.kg)} kg = <b>${eur(s)}</b></span><span>${t('estS')}: ${rng(est(o))}/kg</span></div>
   ${x.st==='pending'&&o.st==='open'&&o.link?`<div class="acts"><a class="btn sm" href="${esc(o.link)}" target="_blank" rel="noopener">${t('bidChange')}</a></div>`:''}</article>`}).join('');
 }
 

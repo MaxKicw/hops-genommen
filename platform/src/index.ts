@@ -42,6 +42,7 @@ import {
 	createOffer,
 	farmerUrl,
 	placeBid,
+	WEB_BID_REASON,
 	requestBids,
 } from "./flow.ts";
 import { regionCoords } from "./matching.ts";
@@ -69,10 +70,13 @@ const BUYER_TYPES: BuyerType[] = ["haendler", "genossenschaft", "marktplatz", "b
 
 /** API token. Public without token: /, /connect, /whatsapp/webhook, /b/:token (buyers), /p/:token (growers) */
 function authorized(req: Request): boolean {
-	if (!env.API_TOKEN) return true; // local without token
+	// Fail closed: a deploy without the secret must not open the API
+	if (!env.API_TOKEN) return false;
 	const h = req.headers.get("authorization") ?? "";
 	const token = h.startsWith("Bearer ") ? h.slice(7) : (req.headers.get("x-api-key") ?? "");
-	return token === env.API_TOKEN;
+	const a = new TextEncoder().encode(token);
+	const b = new TextEncoder().encode(env.API_TOKEN);
+	return a.byteLength === b.byteLength && crypto.subtle.timingSafeEqual(a, b);
 }
 
 async function readBody(req: Request): Promise<Record<string, unknown> | null> {
@@ -253,7 +257,7 @@ async function bid(req: Request, token: string, origin: string): Promise<Respons
 	const b = await readBody(req);
 	const price = toNumber(b?.bidEurPerKg);
 	const qty = toNumber(b?.bidQuantityKg) ?? o.quantity_kg;
-	if (!(price! > 0 && price! < 1000) || !(qty > 0)) {
+	if (!(price! > 0 && price! < 1000) || !(qty > 0 && qty <= o.quantity_kg)) {
 		const msg =
 			lang === "de" ? "Bitte einen gültigen Preis eingeben." : "Please enter a valid price.";
 		return wantsJson
@@ -522,7 +526,12 @@ async function publicBid(req: Request, offerId: string, origin: string): Promise
 	if (!o) return json({ error: "Angebot nicht gefunden." }, 404);
 	if (!isOpen(o)) return json({ error: "Dieses Angebot ist nicht mehr verfügbar." }, 409);
 	const b = (await readBody(req)) ?? {};
-	const name = text(b.name).trim().slice(0, 120);
+	// Only plain name characters: no links, no markup, nothing that reads like an instruction
+	const name = text(b.name)
+		.replace(/[^\p{L}\p{N} &.,'’-]/gu, " ")
+		.replace(/\s+/g, " ")
+		.trim()
+		.slice(0, 60);
 	const email = text(b.email).trim().toLowerCase().slice(0, 200);
 	const type = BUYER_TYPES.includes(b.type as BuyerType) ? (b.type as BuyerType) : "brauerei";
 	const price = toNumber(b.bidEurPerKg);
@@ -536,10 +545,47 @@ async function publicBid(req: Request, offerId: string, origin: string): Promise
 	].filter(Boolean);
 	if (missing.length) return json({ error: `Bitte prüfen: ${missing.join(", ")}` }, 400);
 
+	// Rate limits, counted per hashed IP and per offer (no raw IP is stored)
+	const ip = req.headers.get("cf-connecting-ip") ?? "";
+	const digest = new Uint8Array(
+		await crypto.subtle.digest("SHA-256", new TextEncoder().encode(ip)),
+	);
+	const ipHash = `ip:${[...digest.slice(0, 8)].map((x) => x.toString(16).padStart(2, "0")).join("")}`;
+	const since = (ms: number) => new Date(Date.now() - ms).toISOString();
+	const count = async (sql: string, ...args: unknown[]) =>
+		(
+			await db()
+				.prepare(sql)
+				.bind(...args)
+				.first<{ n: number }>()
+		)?.n ?? 0;
+	const perIp = await count(
+		"SELECT count(*) AS n FROM events WHERE type = 'public_bid' AND message = ? AND created_at > ?",
+		ipHash,
+		since(3_600_000),
+	);
+	const perOffer = await count(
+		"SELECT count(*) AS n FROM events WHERE type = 'public_bid' AND offer_id = ? AND created_at > ?",
+		o.id,
+		since(86_400_000),
+	);
+	if (perIp >= 5 || perOffer >= 20)
+		return json({ error: "Zu viele Gebote in kurzer Zeit. Bitte später noch einmal." }, 429);
+
 	let buyerRow = await db()
 		.prepare("SELECT * FROM buyers WHERE lower(email) = ? ORDER BY created_at LIMIT 1")
 		.bind(email)
 		.first<BuyerRow>();
+	// The website may only create and use its own, unverified buyers. A buyer from the registry
+	// bids through the personal link in their request email, so nobody can bid in their name.
+	if (buyerRow && (buyerRow.source !== "web" || buyerRow.active !== 1))
+		return json(
+			{
+				error:
+					"Mit dieser E-Mail können Sie hier nicht bieten. Bitte nutzen Sie den Link in Ihrer Anfrage-Mail.",
+			},
+			403,
+		);
 	if (!buyerRow) {
 		const id = crypto.randomUUID();
 		await db()
@@ -568,7 +614,7 @@ async function publicBid(req: Request, offerId: string, origin: string): Promise
 		await db()
 			.prepare(
 				`INSERT INTO matches (offer_id, buyer_id, buyer_name, buyer_type, country, channel, contact, reason, status, token, created_at, updated_at)
-				 VALUES (?, ?, ?, ?, ?, 'email', ?, 'Gebot über den Marktplatz', 'contacted', ?, ?, ?)`,
+				 VALUES (?, ?, ?, ?, ?, 'email', ?, ?, 'contacted', ?, ?, ?)`,
 			)
 			.bind(
 				o.id,
@@ -577,6 +623,7 @@ async function publicBid(req: Request, offerId: string, origin: string): Promise
 				buyer.type,
 				buyer.country,
 				email,
+				WEB_BID_REASON,
 				crypto.randomUUID(),
 				ts,
 				ts,
@@ -584,8 +631,14 @@ async function publicBid(req: Request, offerId: string, origin: string): Promise
 			.run();
 		m = (await getMatches(o.id)).find((x) => x.buyer_id === buyer.id)!;
 	}
-	const updated = await placeBid(m, o, { price: price!, qty, note }, origin);
-	await insertEvent({ type: "public_bid", offerId: o.id, matchId: updated.id, delivery: "none" });
+	const updated = await placeBid(m, o, { price: price!, qty, note }, origin, { fromWeb: true });
+	await insertEvent({
+		type: "public_bid",
+		offerId: o.id,
+		matchId: updated.id,
+		message: ipHash,
+		delivery: "none",
+	});
 	return json({ ok: true, bidUrl: `${origin}/b/${m.token}`, bid: toMatch(updated) }, 201);
 }
 

@@ -228,6 +228,9 @@ export async function requestBids(offerRow: OfferRow, origin: string) {
 
 // ---------- 3. Collect ----------
 
+/** Marks a match that came from a bid on the open website (unverified buyer) */
+export const WEB_BID_REASON = "Gebot über den Marktplatz";
+
 /** Nobody gets a call about a bid at night: 8 to 20 o'clock German time */
 export function callAllowed(now = new Date()): boolean {
 	const h = Number(
@@ -247,6 +250,7 @@ export async function placeBid(
 	o: OfferRow,
 	bid: { price: number; qty: number; note: string | null },
 	origin: string,
+	opts: { fromWeb?: boolean } = {},
 ): Promise<MatchRow> {
 	await db()
 		.prepare(
@@ -259,15 +263,42 @@ export async function placeBid(
 	const best = bids[0];
 	const isBest = best?.id === m.id;
 	const qty = bid.qty.toLocaleString("de-DE");
-	const who = `${m.buyer_name} (${typeLabel(m.buyer_type ?? undefined)})`;
+	const kind = typeLabel(m.buyer_type ?? undefined);
+	// A bidder from the open website is not verified: their self-typed name never goes into an SMS
+	// or into the voice agent (phishing, prompt injection). The grower sees it on the bid page only.
+	const who = opts.fromWeb
+		? `einem neuen Käufer (${kind}, über die Website)`
+		: `${m.buyer_name} (${kind})`;
+	const bestName = (b: MatchRow) =>
+		b.reason === WEB_BID_REASON ? `einem neuen Käufer` : b.buyer_name;
 	const url = farmerUrl(origin, o);
+
+	// Below the grower's price idea: the bid is kept and shown on the grower page, but nobody is
+	// woken up for it, no SMS, no call. The price idea itself stays hidden from buyers.
+	if (o.price_idea_eur_per_kg !== null && bid.price < o.price_idea_eur_per_kg) {
+		await insertEvent({
+			type: "bid_below_price_idea",
+			farmerId: o.farmer_id ?? undefined,
+			offerId: o.id,
+			matchId: m.id,
+			delivery: "skipped",
+		});
+		return {
+			...m,
+			status: "replied",
+			bid_eur_per_kg: bid.price,
+			bid_quantity_kg: bid.qty,
+			bid_note: bid.note,
+		};
+	}
+
 	await notifyGrower({
 		farmerId: o.farmer_id,
 		phone: o.farmer_phone,
 		type: "bid_received",
 		offerId: o.id,
 		matchId: m.id,
-		body: `Neues Gebot für Ihre ${o.variety}: ${eur(bid.price)} für ${qty} kg von ${who}.${bids.length > 1 ? (isBest ? " Das ist das beste bisher." : ` Bestes bisher: ${eur(best!.bid_eur_per_kg!)} von ${best!.buyer_name}.`) : ""} Alle Gebote: ${url}`,
+		body: `Neues Gebot für Ihre ${o.variety}: ${eur(bid.price)} für ${qty} kg von ${who}.${bids.length > 1 ? (isBest ? " Das ist das beste bisher." : ` Bestes bisher: ${eur(best!.bid_eur_per_kg!)} von ${bestName(best!)}.`) : ""} Alle Gebote: ${url}`,
 		smsBody: `Hops genommen: Neues Gebot für Ihre ${o.variety}: ${eur(bid.price)} für ${qty} kg von ${who}. Alle Gebote: ${url}`,
 		buttons: [
 			{ id: `accept:${m.id}`, title: "Annehmen" },
@@ -284,7 +315,9 @@ export async function placeBid(
 		.bind(o.id, new Date(Date.now() - 15 * 60_000).toISOString())
 		.first();
 	if (!m.bid_at && !recentCall && callAllowed()) {
-		const text = `${m.buyer_name} bietet ${eur(bid.price)} für ${qty} kg ${o.variety}.`;
+		const text = opts.fromWeb
+			? `Ein neuer Käufer, ${kind}, bietet über die Website ${eur(bid.price)} für ${qty} kg ${o.variety}.`
+			: `${m.buyer_name} bietet ${eur(bid.price)} für ${qty} kg ${o.variety}.`;
 		await callGrower({
 			offerId: o.id,
 			to: o.farmer_phone,
@@ -292,7 +325,7 @@ export async function placeBid(
 			vars: {
 				callback_reason: "neues_gebot",
 				bid_text: text,
-				bid_buyer: m.buyer_name,
+				bid_buyer: opts.fromWeb ? `neuer Käufer (${kind})` : m.buyer_name,
 				bid_price: eur(bid.price),
 				bid_quantity_kg: String(bid.qty),
 				offer_variety: o.variety,

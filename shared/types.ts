@@ -42,7 +42,7 @@ export type Buyer = {
 	priority: 1 | 2 | 3; // 1 = A buyer, asked first
 	varieties: string[]; // varieties they buy; empty = all
 	notes?: string;
-	source: "kartei" | "openbrewerydb";
+	source: "kartei" | "openbrewerydb" | "web";
 	externalId?: string; // e.g. Open Brewery DB ID
 	active: boolean; // false = block list, never asked
 	createdAt: string;

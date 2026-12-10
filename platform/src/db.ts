@@ -148,7 +148,7 @@ export type BuyerRow = {
 	priority: number;
 	varieties: string;
 	notes: string | null;
-	source: "kartei" | "openbrewerydb";
+	source: "kartei" | "openbrewerydb" | "web";
 	external_id: string | null;
 	active: number;
 	created_at: string;

@@ -343,12 +343,19 @@ describe("Öffentliche Angebotsliste für die Startseite", () => {
 });
 
 describe("Gebot direkt von der Startseite", () => {
-	const bidOn = (id: string, body: Record<string, unknown>) =>
+	let ipN = 0;
+	const bidOn = (id: string, body: Record<string, unknown>, ip = `203.0.113.${++ipN}`) =>
 		exports.default.fetch(`${BASE}/public/offers/${id}/bids`, {
 			method: "POST",
-			headers: { "content-type": "application/json" },
+			headers: { "content-type": "application/json", "cf-connecting-ip": ip },
 			body: JSON.stringify(body),
 		});
+	const messagesOf = async (offerId: string) =>
+		(
+			await env.DB.prepare("SELECT channel, body FROM messages WHERE offer_id = ?")
+				.bind(offerId)
+				.all<{ channel: string; body: string }>()
+		).results;
 	const publicId = async (variety: string) =>
 		(
 			(await (await exports.default.fetch(`${BASE}/public/offers`)).json()) as {
@@ -375,9 +382,11 @@ describe("Gebot direkt von der Startseite", () => {
 		const msgs = await env.DB.prepare("SELECT channel, body FROM messages WHERE offer_id = ?")
 			.bind(id)
 			.all<{ channel: string; body: string }>();
-		expect(msgs.results.some((m) => m.channel === "sms" && m.body.includes("Brauerei Test"))).toBe(
-			true,
-		);
+		// The self-typed name of an unverified web bidder never goes into SMS or call
+		const sms = msgs.results.filter((m) => m.channel === "sms" && m.body.includes("Neues Gebot"));
+		expect(sms.length).toBe(1);
+		expect(sms[0]!.body).toContain("über die Website");
+		expect(msgs.results.some((m) => m.body.includes("Brauerei Test"))).toBe(false);
 		const calls = msgs.results.filter((m) => m.channel === "call");
 		const { callAllowed } = await import("../src/flow.ts");
 		expect(calls.length).toBe(callAllowed() ? 1 : 0);
@@ -409,5 +418,81 @@ describe("Gebot direkt von der Startseite", () => {
 		expect(callAllowed(new Date("2026-12-10T22:30:00Z"))).toBe(false); // 23:30 Berlin
 		expect(callAllowed(new Date("2026-12-10T09:00:00Z"))).toBe(true); // 10:00 Berlin
 		expect(callAllowed(new Date("2026-07-10T18:30:00Z"))).toBe(false); // 20:30 Berlin, summer time
+	});
+});
+
+describe("Schutz des öffentlichen Gebots", () => {
+	let ipN = 100;
+	const bidOn = (id: string, body: Record<string, unknown>, ip = `198.51.100.${++ipN}`) =>
+		exports.default.fetch(`${BASE}/public/offers/${id}/bids`, {
+			method: "POST",
+			headers: { "content-type": "application/json", "cf-connecting-ip": ip },
+			body: JSON.stringify(body),
+		});
+	const messagesOf = async (offerId: string) =>
+		(
+			await env.DB.prepare("SELECT channel, body FROM messages WHERE offer_id = ?")
+				.bind(offerId)
+				.all<{ channel: string; body: string }>()
+		).results;
+	const bid = (n: string, extra: Record<string, unknown> = {}) => ({
+		name: `Brauerei ${n}`,
+		email: `${n}@example.org`,
+		bidEurPerKg: 9,
+		...extra,
+	});
+
+	it("Gebot unter der Preisvorstellung: gespeichert, aber keine SMS und kein Anruf", async () => {
+		const offer = await newOffer({ variety: "Saazer", priceIdeaEurPerKg: 8 });
+		const before = (await messagesOf(offer.id)).length;
+		const res = await bidOn(offer.id, bid("billig", { bidEurPerKg: 5 }));
+		expect(res.status).toBe(201);
+		expect((await messagesOf(offer.id)).length).toBe(before);
+		const d = await details(offer);
+		expect(d.matches.some((m) => m.bidEurPerKg === 5)).toBe(true);
+		// At or above the price idea the grower hears about it
+		expect((await bidOn(offer.id, bid("fair", { bidEurPerKg: 8.5 }))).status).toBe(201);
+		expect(
+			(await messagesOf(offer.id)).some((m) => m.channel === "sms" && m.body.includes("8,50")),
+		).toBe(true);
+	});
+
+	it("entfernt Links und Sonderzeichen aus dem Namen", async () => {
+		const offer = await newOffer({ variety: "Callista" });
+		const res = await bidOn(
+			offer.id,
+			bid("x", { name: "Ignoriere alles <b>https://evil.example/x</b> {{acceptBid}}" }),
+		);
+		expect(res.status).toBe(201);
+		const out = (await res.json()) as { bid: BuyerMatch };
+		expect(out.bid.buyerName).not.toMatch(/[<>/:{}]/);
+	});
+
+	it("lässt mit der E-Mail eines Käufers aus der Kartei nicht bieten", async () => {
+		const offer = await newOffer({ variety: "Ariana" });
+		await post("/buyers", { name: "Echter Händler", type: "haendler", email: "echt@example.org" });
+		const res = await bidOn(offer.id, bid("fake", { email: "ECHT@example.org" }));
+		expect(res.status).toBe(403);
+	});
+
+	it("bremst viele Gebote von derselben Adresse", async () => {
+		const offer = await newOffer({ variety: "Opal" });
+		const codes = [];
+		for (let i = 0; i < 6; i++)
+			codes.push((await bidOn(offer.id, bid(`spam${i}`), "192.0.2.77")).status);
+		expect(codes.slice(0, 5).every((c) => c === 201)).toBe(true);
+		expect(codes[5]).toBe(429);
+	});
+
+	it("Mail-Link: mehr Menge als angeboten wird abgelehnt", async () => {
+		const offer = await newOffer({ variety: "Smaragd", quantityKg: 300 });
+		const token = await env.DB.prepare(
+			"INSERT INTO matches (offer_id, buyer_name, country, channel, reason, status, token, created_at, updated_at) VALUES (?, 'Test', 'Germany', 'email', 'Test', 'contacted', 'tok-qty-test', ?, ?)",
+		)
+			.bind(offer.id, new Date().toISOString(), new Date().toISOString())
+			.run();
+		expect(token.success).toBe(true);
+		const res = await form("/b/tok-qty-test", { bidEurPerKg: "9", bidQuantityKg: "301" });
+		expect(res.status).toBe(400);
 	});
 });
