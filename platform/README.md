@@ -1,180 +1,197 @@
-# Platform: Infos fürs Team
+# Platform: notes for the team
 
-Backend von Hops genommen: ein Cloudflare Worker (TypeScript) mit D1-Datenbank. Er nimmt Angebote vom Telefon-Agent und aus WhatsApp an, benachrichtigt die Landwirte per WhatsApp und liefert die Daten fürs Dashboard.
+Backend of Hops genommen: a Cloudflare Worker (TypeScript) with a D1 database. It takes offers from the phone agent and WhatsApp, sends requests, collects bids, talks to the grower on WhatsApp (SMS as fallback) and serves the data for the dashboard. Flow and rules: [`docs/FLOW.md`](../docs/FLOW.md).
 
-## Was live ist
+## What is live
 
 - **URL:** https://hopps-platform.winter-cloud-bb07.workers.dev
 - **Worker:** `hopps-platform`
-- **Datenbank:** D1 `hopps-db`, ID `5bfc2217-d068-4435-9655-ee7dde3e1317`
-- **Tabellen:** `offers`, `matches`, `farmers`, `events`, `wa_messages`, `wa_sessions` (siehe `migrations/`)
+- **Database:** D1 `hopps-db`, ID `5bfc2217-d068-4435-9655-ee7dde3e1317`
+- **Tables:** `offers`, `buyers` (registry), `matches` (request incl. bid), `messages` (outbox: SMS, email, WhatsApp), `farmers`, `events` (timeline), `wa_messages`, `wa_sessions`. See `migrations/`.
+- ⚠️ **Migration `0003_bids_and_buyers.sql` is not applied live yet.** Migrate live first, then deploy (see below).
 
-## So hängt alles zusammen
+## Flow
 
-```
-Anruf (Telnyx) ──createOffer──▶ POST /offers ─┐
-WhatsApp-Chat ──Webhook──▶ /whatsapp/webhook ─┼─▶ Angebot + Landwirt (farmers) ─▶ events ─▶ WhatsApp an den Landwirt
-Connectoren ──▶ POST /offers/:id/matches ─────┤
-            ──▶ PATCH /matches/:id ───────────┘
-Anmeldeseite /connect ─▶ Code ─▶ Landwirt schickt „HOPPS CODE“ per WhatsApp ─▶ Nummer verbunden
-```
+1. **Call:** the agent calls `createOffer`. The offer is stored, 3–5 buyers are selected from the registry and **requested automatically**: everyone with an email gets a personal bid link `/b/:token`. The grower gets a confirmation with a link to their page `/p/:token`: by **WhatsApp** if they agreed on the phone (`whatsappOptIn`) or wrote to us, otherwise by **SMS**.
+2. **Collect:** the buyer opens the link and enters price, quantity and note, no login. Every bid goes to the grower, on WhatsApp with the buttons "Annehmen" and "Alle Gebote".
+3. **Check:** the grower opens `/p/:token` (best bid first), types `GEBOTE` in WhatsApp, or calls, and the agent reads out via `getBids`.
+4. **Accept, the only approval:** nothing is sold until the grower accepts a bid, on their page ("Dieses Gebot annehmen", then "Ja, verkaufen"), in WhatsApp ("Annehmen", then "Ja, verkaufen", only from the grower's own number) or by phone via `acceptBid`. Acceptance is atomic: two clicks at once still sell only once. Then:
+   - The winner gets an award email with the grower's name and phone.
+   - All other bidders get a decline.
+   - The grower gets "Verkauft!" with the buyer's contact (WhatsApp or SMS).
+   - Further bids and a second acceptance are blocked.
 
-- Jede Telefonnummer ist **ein Landwirt** (`farmers`). Telefon und WhatsApp teilen sich den Eintrag.
-- Alles, was passiert, landet in **`events`**: Angebot erstellt, Matches gefunden, Brauerei angeschrieben, Antwort, Rückruf gewünscht, zurückgezogen. Jedes Ereignis hat ein `delivery` (`whatsapp`, `dry_run`, `skipped`, `failed`, `none`).
-- Jede WhatsApp-Nachricht rein und raus steht in **`wa_messages`**, inklusive Zustellstatus von Meta (sent, delivered, read).
+A future `harvestYear` turns the request into a "Vertragsanfrage" in emails and pages.
 
-## API
+**Selection rules** (`src/matching.ts`): active buyers who take the variety (empty list = all varieties). Sorted by priority (1 = A), then explicit variety, then distance to the region. Max 5. Nobody is asked twice.
 
-Alle Endpoints außer `/`, `/connect` und `/whatsapp/webhook` brauchen das Token:
-`Authorization: Bearer <API_TOKEN>` (oder Header `x-api-key`). Das Token bekommt ihr von Max.
+**Block list:** buyers with `active: false` are never asked (`PATCH /buyers/:id` with `{ "active": false }`).
 
-| Methode  | Pfad                         | Wofür                                                                                |
-| -------- | ---------------------------- | ------------------------------------------------------------------------------------ |
-| GET      | `/`                          | Health-Check                                                                         |
-| POST     | `/offers`                    | Angebot anlegen (Telnyx-Tool `createOffer`, Dashboard), schickt WhatsApp-Bestätigung |
-| GET      | `/offers?farmerId=`          | Angebote, neueste zuerst                                                             |
-| GET      | `/offers/:id`                | Ein Angebot                                                                          |
-| POST     | `/offers/:id/withdraw`       | Angebot zurückziehen, benachrichtigt den Landwirt                                    |
-| GET      | `/offers/:id/matches`        | Matches zu einem Angebot                                                             |
-| POST     | `/offers/:id/matches`        | Matches anlegen (ein Objekt oder Array), benachrichtigt den Landwirt                 |
-| PATCH    | `/matches/:id`               | `status` (`matched`, `contacted`, `replied`, `declined`) oder `contact` ändern       |
-| GET      | `/events?offerId=&farmerId=` | Ereignisse fürs Dashboard (neueste zuerst)                                           |
-| GET      | `/farmers`, `/farmers/:id`   | Landwirte mit WhatsApp-Status                                                        |
-| GET      | `/farmers/:id/messages`      | WhatsApp-Verlauf eines Landwirts                                                     |
-| POST     | `/notify`                    | Eigene Nachricht an einen Landwirt: `{ farmerId, text, type?, offerId? }`            |
-| GET/POST | `/connect`                   | Anmeldeseite: eigene WhatsApp-Nummer verbinden                                       |
-| GET/POST | `/whatsapp/webhook`          | Webhook für Meta (Verifizierung und eingehende Nachrichten)                          |
+**WhatsApp, SMS and email:** without an API key everything runs as a **dry run**. Nothing is sent, but the message lands in `messages` with `status: "dry-run"` and the dashboard can show it. Good enough for the demo if the outbox is on the projector.
 
-### `POST /offers`
+## Endpoints
+
+All JSON endpoints send CORS headers, so the dashboard can live on another domain. **Every endpoint needs the API token** (`Authorization: Bearer <API_TOKEN>` or `x-api-key`), except `/`, `/connect`, `/whatsapp/webhook`, `/b/:token` and `/p/:token`.
+
+| Method   | Path                                       | Purpose                                                                                                                                                                                                    | Caller                |
+| -------- | ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------- |
+| GET      | `/`                                        | Health check, answers `hopps-platform ok`                                                                                                                                                                  | –                     |
+| POST     | `/offers`                                  | Create offer, request buyers automatically, confirmation to grower. Optional `source` (`phone`/`whatsapp`/`api`) and `whatsappOptIn`. Response includes `farmerUrl`, `contacted`, `skipped`                | Agent (`createOffer`) |
+| GET      | `/offers`                                  | All offers, newest first                                                                                                                                                                                   | Dashboard             |
+| GET      | `/offers/:id`                              | Offer, matches with bids, outbox, events, grower page link                                                                                                                                                 | Dashboard             |
+| GET      | `/offers/:id/matches`                      | Matches only                                                                                                                                                                                               | Dashboard             |
+| POST     | `/offers/:id/request-bids`                 | Request again, e.g. after adding buyers. Only new buyers are asked. Response: `contacted`, `skipped`                                                                                                       | Dashboard             |
+| POST     | `/tools/get-bids`                          | `{ "farmerPhone": "…" }` → `{ text }` to read out, `bestMatchId` per offer                                                                                                                                 | Agent (`getBids`)     |
+| POST     | `/tools/accept-bid`                        | `{ "farmerPhone": "…", "matchId": "…" }` → acceptance. Grower's number only. Response `{ text }`                                                                                                           | Agent (`acceptBid`)   |
+| GET/POST | `/b/:token`                                | Bid page for the buyer (HTML form, or JSON with `accept: application/json`)                                                                                                                                | Buyer                 |
+| GET      | `/p/:token`                                | Grower page: offer and all bids, mobile, with accept button                                                                                                                                                | Grower                |
+| GET/POST | `/p/:token/accept`                         | Confirmation page (`?m=<matchId>`), then acceptance via form (`matchId`)                                                                                                                                   | Grower                |
+| GET      | `/buyers`                                  | Registry, by priority                                                                                                                                                                                      | Dashboard             |
+| POST     | `/buyers`                                  | Create buyer: `name`, `type` (`haendler`, `genossenschaft`, `marktplatz`, `brauerei`), optional `email`, `phone`, `city`, `country`, `lat`, `lon`, `priority` (1–3), `varieties` (list), `notes`, `active` | Dashboard             |
+| PATCH    | `/buyers/:id`                              | Change fields, e.g. priority or add an email                                                                                                                                                               | Dashboard             |
+| GET      | `/buyers/nearby?region=Hallertau&limit=20` | Breweries nearby from Open Brewery DB, with `inKartei`                                                                                                                                                     | Dashboard             |
+| POST     | `/buyers/import`                           | `{ "openBreweryId": "…" }` → brewery into the registry as C buyer                                                                                                                                          | Dashboard             |
+| GET      | `/messages?offerId=…`                      | Outbox (SMS and email), newest first                                                                                                                                                                       | Dashboard             |
+| GET      | `/events?offerId=…&farmerId=…`             | Timeline: offer_created, bid_received, accept_requested, offer_sold, callback_requested, whatsapp_connected … with `delivery`                                                                              | Dashboard             |
+| GET      | `/farmers`, `/farmers/:id`                 | Growers with WhatsApp status                                                                                                                                                                               | Dashboard             |
+| GET      | `/farmers/:id/messages`                    | WhatsApp chat history incl. delivery status from Meta                                                                                                                                                      | Dashboard             |
+| POST     | `/notify`                                  | `{ farmerId, text }` → manual message to the grower (WhatsApp, else SMS)                                                                                                                                   | Dashboard             |
+| GET/POST | `/connect`                                 | Page where a grower connects their WhatsApp number (code + wa.me link)                                                                                                                                     | Grower                |
+| GET/POST | `/whatsapp/webhook`                        | Meta webhook (verify + incoming messages, signature checked)                                                                                                                                               | Meta                  |
+
+`POST /offers` expects JSON per `HopOffer` in `/shared/types.ts`. The server sets `id`, `status` and `createdAt` and normalizes the phone to `+49…`.
+
+**Privacy:** the grower's phone and price idea never appear on the bid page. The price idea would pull every bid to exactly that price.
 
 ```sh
 curl -X POST https://hopps-platform.winter-cloud-bb07.workers.dev/offers \
-  -H "authorization: Bearer $API_TOKEN" -H 'content-type: application/json' \
-  -d '{"farmerName":"Testhof","farmerPhone":"+4915100000000","region":"Hallertau","variety":"Perle","quantityKg":2000,"harvestYear":2026,"form":"Pellets T90","source":"phone","whatsappOptIn":true}'
+  -H "authorization: Bearer $API_TOKEN" \
+  -H 'content-type: application/json' \
+  -d '{"farmerName":"Testhof","farmerPhone":"+490000000","region":"Hallertau","variety":"Perle","quantityKg":2000,"harvestYear":2026,"form":"Pellets T90"}'
 ```
 
-- Pflicht: `farmerName`, `farmerPhone`, `region`, `variety`, `quantityKg`, `harvestYear`, `form`.
-- Optional:
-  - `priceIdeaEurPerKg`
-  - `source` (`phone`, `whatsapp`, `api`; Standard `api`)
-  - `whatsappOptIn`: Der Landwirt hat am Telefon zugestimmt, WhatsApp-Nachrichten zu bekommen.
-- `farmerPhone` wird nach E.164 normalisiert: `0151…` wird zu `+49151…`.
-- Testdaten bitte mit `farmerName: "Testhof"` anlegen.
+Required: `farmerName`, `farmerPhone`, `region`, `variety`, `quantityKg`, `harvestYear`, `form`. Optional: `priceIdeaEurPerKg`. A missing field returns `400` with `missing: [...]`.
 
-### `POST /offers/:id/matches` (für die Connectoren)
-
-```json
-[
-	{
-		"buyerName": "Tokyo Craft",
-		"country": "JP",
-		"channel": "email",
-		"contact": "x@y.jp",
-		"reason": "braut IPAs mit Herkules"
-	}
-]
-```
-
-Danach den Fortschritt mit `PATCH /matches/:id` und `{"status":"contacted"}` beziehungsweise `"replied"` oder `"declined"` melden. Der Landwirt bekommt bei jedem Schritt eine WhatsApp. Bei `replied` hat die Nachricht einen Button „Rückruf bitte“. Tippt er ihn, entsteht das Ereignis `callback_requested`.
+Create test data with `farmerName: "Testhof"` so we can delete it before the demo.
 
 ## WhatsApp
 
-### Was der Landwirt im Chat kann
+WhatsApp is the grower's channel: confirmation after the call, every bid, acceptance, "Verkauft!". SMS is the fallback for growers without consent or after `STOP`.
 
-| Eingabe                                                 | Was passiert                                                                       |
-| ------------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| irgendwas, erste Nachricht                              | Nummer wird automatisch als Quelle verbunden, Begrüßung mit Menü                   |
-| `ANGEBOT` oder Button                                   | Angebot Schritt für Schritt (Sorte, Menge, Jahr, Form, Gebiet, Preis, Bestätigung) |
-| „2 Tonnen Perle, Ernte 2026, Pellets aus der Hallertau“ | erkennt alles in einem Satz und fragt nur, was fehlt                               |
-| `STATUS`                                                | eigene Angebote mit Brauereien und Antworten                                       |
-| `ZURÜCKZIEHEN 1`                                        | Angebot Nr. 1 aus der Statusliste zurückziehen                                     |
-| `RÜCKRUF` oder Button                                   | Ereignis `callback_requested`                                                      |
-| `ABBRECHEN`, `HILFE`, `STOP`, `START`                   | wie erwartet; nach STOP keine Benachrichtigungen mehr                              |
-| `HOPPS ABC123`                                          | Code von der Anmeldeseite, verbindet die Nummer                                    |
+### What the grower can do in the chat (German)
 
-### Eigene Nummer verbinden
+| Input                                                   | What happens                                                                                                                   |
+| ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| anything, first message                                 | number is connected automatically as a source, greeting with menu                                                              |
+| `ANGEBOT` or button "Hopfen melden"                     | report hops step by step (variety, quantity, year, form, region, price idea, confirmation), then requests go out automatically |
+| "2 Tonnen Perle, Ernte 2026, Pellets aus der Hallertau" | understands it in one sentence and asks only what's missing                                                                    |
+| `GEBOTE` / `STATUS` / button "Meine Gebote"             | own offers with all bids, best first, plus the `/p/` link                                                                      |
+| button "Annehmen" on a bid, or `ANNEHMEN` (= best bid)  | asks "Wirklich verkaufen?" first; "Ja, verkaufen" or `ja` sells. Only from the number the offer belongs to                     |
+| `RÜCKRUF` or button                                     | event `callback_requested`                                                                                                     |
+| `ABBRECHEN`, `HILFE`, `STOP`, `START`                   | as expected; after `STOP` messages go by SMS                                                                                   |
+| `HOPPS ABC123`                                          | code from `/connect`, connects the number                                                                                      |
 
-`https://hopps-platform.winter-cloud-bb07.workers.dev/connect`:
+### When messages go out
 
-1. Der Landwirt gibt Name und Handynummer ein und bekommt einen Code samt wa.me-Link.
-2. Er schickt `HOPPS <CODE>` per WhatsApp.
-3. Damit ist die Nummer verbunden. Ist der Code von einer anderen Nummer gekommen, zählt diese.
+- **Consent only:** WhatsApp only if the grower agreed on the phone (`whatsappOptIn`) or wrote to us. Otherwise SMS.
+- **24 h window:** if the grower wrote in the last 24 hours, a normal message with buttons. Otherwise via the template `hopps_update` (Meta only allows approved templates outside the window).
+- **Without `WA_ACCESS_TOKEN`:** nothing is sent (`dry_run`), everything is logged in `messages`, `wa_messages` and `events`.
 
-Wer uns einfach direkt schreibt, wird ebenfalls automatisch verbunden.
+### Meta setup (once, Max)
 
-### Wann Nachrichten rausgehen
+1. developers.facebook.com: Business app, add product **WhatsApp**. Meta provides a test number; add up to 5 test recipients under API Setup.
+2. Note **Phone number ID**, **access token** (temporary token lasts 24 h; for longer a system user with `whatsapp_business_messaging`) and **App Secret** (App settings → Basic).
+3. Webhook under WhatsApp → Configuration: callback URL `https://hopps-platform.winter-cloud-bb07.workers.dev/whatsapp/webhook`, verify token = `WA_VERIFY_TOKEN`, subscribe to `messages`.
+4. Template `hopps_update`, category Utility, German, text `Neues von Hops genommen: {{1}}`.
+5. Put `WA_ACCESS_TOKEN`, `WA_PHONE_NUMBER_ID`, `WA_APP_SECRET` into the secrets file, set `WA_BUSINESS_NUMBER` (digits only) in `cloudflare.config.ts`, then `npx cf deploy --secrets-file <secrets.json>`.
 
-- **24-h-Fenster:** Hat uns der Landwirt in den letzten 24 Stunden geschrieben, geht eine normale Nachricht raus, mit Buttons.
-- **Sonst:** Die Nachricht geht über die Vorlage `hopps_update`. Meta erlaubt außerhalb des Fensters nur freigegebene Vorlagen. Das betrifft vor allem die Bestätigung nach einem Anruf.
-- **Nur mit Zustimmung:** Verschickt wird nur, wenn der Landwirt am Telefon zugestimmt hat (`whatsappOptIn`) oder uns geschrieben hat. Nach `STOP` geht nichts mehr raus.
-- **Ohne `WA_ACCESS_TOKEN`:** Nichts wird verschickt (`dry_run`), alles wird aber protokolliert. So läuft es gerade.
+Don't register the borrowed Telnyx number on WhatsApp.
 
-### Einrichtung bei Meta (einmalig, macht Max)
+## Local development
 
-1. **App anlegen:** Auf developers.facebook.com eine App vom Typ Business anlegen und das Produkt **WhatsApp** hinzufügen. Meta stellt eine Testnummer bereit.
-2. **Testempfänger:** Unter API Setup die Handynummern eintragen, die die Testnummer anschreiben darf (maximal 5).
-3. **Werte notieren:**
-   - **Phone number ID**: steht unter API Setup.
-   - **Access Token**: Das temporäre Token läuft nach 24 Stunden ab. Für Dauerbetrieb im Business Manager einen System User mit `whatsapp_business_messaging` anlegen.
-   - **App Secret**: unter App settings → Basic.
-4. **Webhook:** Unter WhatsApp → Configuration eintragen:
-   - Callback URL `https://hopps-platform.winter-cloud-bb07.workers.dev/whatsapp/webhook`
-   - Verify token `WA_VERIFY_TOKEN` aus der Secrets-Datei
-   - Feld `messages` abonnieren.
-5. **Vorlage anlegen:** Name `hopps_update`, Kategorie Utility, Sprache Deutsch, Text `Neues von Hops genommen: {{1}}`.
-6. **Secrets eintragen:** `WA_ACCESS_TOKEN`, `WA_PHONE_NUMBER_ID` und `WA_APP_SECRET` in die Secrets-Datei (JSON) eintragen.
-7. **Nummer eintragen:** In `cloudflare.config.ts` `WA_BUSINESS_NUMBER` auf die WhatsApp-Nummer setzen, nur Ziffern. Die braucht die Anmeldeseite für den wa.me-Link.
-8. **Deployen:** `npx cf deploy --secrets-file <pfad-zur-secrets.json>`
-
-## Secrets
-
-| Name                                    | Wofür                                                                    | Pflicht      |
-| --------------------------------------- | ------------------------------------------------------------------------ | ------------ |
-| `API_TOKEN`                             | schützt die API                                                          | ja (gesetzt) |
-| `WA_VERIFY_TOKEN`                       | Webhook-Verifizierung bei Meta                                           | ja (gesetzt) |
-| `WA_APP_SECRET`                         | prüft die Signatur eingehender Webhooks; ohne lehnt der Webhook alles ab | für WhatsApp |
-| `WA_ACCESS_TOKEN`, `WA_PHONE_NUMBER_ID` | Versand über die Cloud API; ohne läuft alles im `dry_run`                | für WhatsApp |
-
-- **Setzen:** Secrets werden mit `npx cf deploy --secrets-file secrets.json` hochgeladen (JSON mit den Werten). Ein normales `npm run deploy` behält die gesetzten Secrets.
-- **Nie committen:** Die Secrets-Datei gehört nicht ins Repo, auch `.dev.vars` nicht.
-
-## Lokal entwickeln
-
-Voraussetzung: Node 22.23 oder neuer.
+Requires Node 22.23 or newer (`engines` in `package.json`).
 
 ```sh
 cd platform
 npm install
-npm test           # 31 Tests: API, WhatsApp-Chat, Benachrichtigungen, Anmeldung, Signatur
-npm run check      # Typen, Lint, Format
 npm run dev        # cf dev, http://localhost:5173
-npx cf d1 migrations apply 5bfc2217-d068-4435-9655-ee7dde3e1317 --local   # Tabellen lokal
+npm test
+npm run typecheck
 ```
 
-Die Tests simulieren eingehende WhatsApp-Webhooks und prüfen die ausgehenden Nachrichten in `wa_messages`. Es wird nichts verschickt.
+Local D1 only has tables after the migrations are applied locally:
+
+```sh
+npx cf d1 migrations apply 5bfc2217-d068-4435-9655-ee7dde3e1317 --local
+```
+
+Observed: this landed in a different local database than the one `cf dev` uses. If `cf dev` still has no tables, apply the schema through the local explorer while the dev server runs:
+
+```sh
+for f in migrations/*.sql; do
+  python3 -c 'import json,sys;print(json.dumps({"sql":open(sys.argv[1]).read()}))' "$f" |
+    curl -s -X POST localhost:5173/cdn-cgi/local/explorer/api/d1/database/DB-hopps-platform/raw \
+      -H 'content-type: application/json' -d @-
+done
+```
+
+Tests (`npm test`) apply the migrations to an empty database themselves.
 
 ## Deploy
 
-Wir nutzen die `cf` CLI (`cloudflare.config.ts`), **nicht Wrangler**.
+We use the new `cf` CLI (`cloudflare.config.ts`), **not Wrangler**. Please don't add a `wrangler.jsonc`.
 
 ```sh
-npx cf auth login      # einmalig, Zugang zum Cloudflare-Account bei Max anfragen
-npx cf d1 migrations apply 5bfc2217-d068-4435-9655-ee7dde3e1317   # erst migrieren …
-npm run deploy                                                     # … dann deployen
+npx cf auth login            # once, ask Max for access to the Cloudflare account
+npm run deploy               # cf deploy
 ```
 
-Neue Tabelle oder Spalte: `npx cf d1 migrations create "beschreibung"`. Danach `shared/types.ts` mit anpassen.
+New table or column:
 
-## Was noch fehlt
+```sh
+npx cf d1 migrations create "description"     # creates a file in migrations/
+npx cf d1 migrations apply 5bfc2217-d068-4435-9655-ee7dde3e1317 --local   # test locally
+npx cf d1 migrations apply 5bfc2217-d068-4435-9655-ee7dde3e1317           # live
+```
 
-1. **Orchestrierung:** Nach `POST /offers` die Connectoren aufrufen (`findBuyers` → `contact`). Die Ergebnisse über `POST /offers/:id/matches` und `PATCH /matches/:id` melden, die Benachrichtigungen laufen dann automatisch.
-2. **Mail-Outreach-Felder:** siehe Issue #3.
-3. **Telnyx-Tool `createOffer`:** im Portal anlegen, siehe `agent/TELNYX.md`.
-4. **Dashboard:** liest `GET /offers`, `GET /offers/:id/matches` und `GET /events`.
-5. **Rückrufe:** Ereignisse `callback_requested` abarbeiten, zum Beispiel im Dashboard anzeigen.
-6. **Sprachnachrichten in WhatsApp:** Werden noch nicht verstanden. Der Agent antwortet dann mit der Bitte um Text.
+Migrate live first, then deploy.
 
-## Nicht anfassen
+## Secrets
 
-- **Telnyx:** Die Telefonnummer und die Walkahead-App nicht ändern. Die Nummer ist nur geliehen (siehe `agent/TELNYX.md`). Die Nummer auch **nicht** bei WhatsApp registrieren.
-- **Cloudflare:** Auf dem Account liegen auch andere Projekte von Max. Bitte nur `hopps-platform` und `hopps-db` ändern.
+- Optional secrets are **not** declared in `cloudflare.config.ts` (a declared secret is required at deploy); they are typed in `src/env.ts`.
+- Set values with `npx cf deploy --secrets-file secrets.json` (JSON with the values). A normal `npm run deploy` keeps the secrets already set.
+- Locally, secrets go into `.dev.vars`. The file is in `.gitignore`, **never commit it**, and never commit the secrets file.
+
+| Name                                    | Purpose                                                                              |
+| --------------------------------------- | ------------------------------------------------------------------------------------ |
+| `API_TOKEN`                             | protects the API (set live)                                                          |
+| `WA_VERIFY_TOKEN`                       | webhook verification at Meta (set live)                                              |
+| `WA_APP_SECRET`                         | checks the signature of incoming webhooks; without it the webhook rejects everything |
+| `WA_ACCESS_TOKEN`, `WA_PHONE_NUMBER_ID` | sending via the Cloud API; without them `dry_run`                                    |
+
+### Secrets for SMS and email
+
+| Name             | Purpose                                                                                                                                                       |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `TELNYX_API_KEY` | SMS via Telnyx Messaging                                                                                                                                      |
+| `SMS_FROM`       | SMS-capable sender. **Open:** whether the borrowed Walkahead number can and may send SMS; clarify with Max. Otherwise an own number or an alphanumeric sender |
+| `RESEND_API_KEY` | Email via Resend                                                                                                                                              |
+| `MAIL_FROM`      | Sender, e.g. `Hops genommen <angebote@…>` (domain must be verified at Resend)                                                                                 |
+| `AGENT_PHONE`    | Number shown on the grower page. Default: the Telnyx number                                                                                                   |
+
+Without a key, that channel runs as a dry run.
+
+## What's still missing (your tasks)
+
+1. **Apply migration 0003 live**, then deploy.
+2. **Fill the registry:** 10–15 demo buyers with **our own test addresses** via `POST /buyers`. Find nearby breweries via `GET /buyers/nearby` and import with `POST /buyers/import`. Open Brewery DB has no emails, add them via `PATCH`.
+3. **Telnyx tools** (header `Authorization: Bearer <API_TOKEN>`): `createOffer` → `POST /offers`, `getBids` → `POST /tools/get-bids`, `acceptBid` → `POST /tools/accept-bid` as webhook tools. Prompt: when the caller asks for bids, call `getBids` with the caller ID and read `text`. To accept the best, the agent **asks explicitly** ("Wollen Sie wirklich an … zu … verkaufen?") and only then calls `acceptBid` with `bestMatchId`. Details in `agent/TELNYX.md`.
+4. **Dashboard:** watch and maintain only, no approval. `GET /offers`, then `GET /offers/:id` (matches, bids, outbox). Plus a registry page with priority and block list, "nearby breweries" and optionally "request again" (`POST /offers/:id/request-bids`).
+5. **Gemini (optional):** more personal reasons and email texts. The rules in `src/matching.ts` stay the fallback.
+6. **WhatsApp live:** Meta setup above (Max).
+7. **Security:** the API needs the token; `/b/:token` and `/p/:token` are random UUIDs and are the only way in for buyers and growers. Don't put those links anywhere public.
+
+## Don't touch
+
+- The phone number and the Walkahead app on Telnyx. The number is only borrowed from Walkahead (see `agent/TELNYX.md`).
+- The Cloudflare account also hosts other projects of Max. Only change `hopps-platform` and `hopps-db`.

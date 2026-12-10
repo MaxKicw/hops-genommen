@@ -1,6 +1,7 @@
-// WhatsApp-Chat mit dem Landwirt: Angebot anlegen, Status abfragen, Prozesse anstoßen.
+// WhatsApp chat with the grower (German): report hops, see bids, accept the best one, request a call back.
 import {
 	type Draft,
+	type FarmerRow,
 	clearSession,
 	deleteFarmerIfUnused,
 	getFarmerByCode,
@@ -9,7 +10,6 @@ import {
 	getOffer,
 	getSession,
 	insertEvent,
-	listMatches,
 	listOffers,
 	logInbound,
 	nowIso,
@@ -18,36 +18,36 @@ import {
 	updateMessageStatus,
 	upsertFarmer,
 } from "./db.ts";
+import { acceptBidForPhone, bidsOverview, createOffer, farmerUrl, offerLine } from "./flow.ts";
 import { reply } from "./messenger.ts";
+import { eur } from "./pages.ts";
 import {
 	cleanName,
 	findRegion,
 	findVariety,
+	formatEur,
 	parseForm,
 	parseHarvestYear,
 	parsePrice,
 	parseQuantityKg,
 } from "./parse.ts";
 import { normalizePhone } from "./phone.ts";
-import { createOffer, offerSummary, withdrawOffer } from "./service.ts";
 import type { Button, Inbound, StatusUpdate } from "./whatsapp.ts";
 
-type Farmer = NonNullable<Awaited<ReturnType<typeof getFarmerByPhone>>>;
-
 const MENU_BUTTONS: Button[] = [
-	{ id: "new_offer", title: "Neues Angebot" },
-	{ id: "status", title: "Status" },
+	{ id: "new_offer", title: "Hopfen melden" },
+	{ id: "bids", title: "Meine Gebote" },
 	{ id: "help", title: "Hilfe" },
 ];
 
 const HELP =
-	"So geht's bei Hops genommen:\n" +
-	"• ANGEBOT – Hopfen zum Verkauf einstellen\n" +
-	"• STATUS – Ihre Angebote und Antworten der Brauereien\n" +
-	"• ZURÜCKZIEHEN 1 – Angebot Nr. 1 aus der Statusliste zurückziehen\n" +
+	"So geht's bei Hops genommen: Sie melden Ihren Hopfen einmal, wir holen Gebote von mehreren Abnehmern ein, Sie nehmen das beste an.\n" +
+	"• ANGEBOT – Hopfen melden\n" +
+	"• GEBOTE – alle Gebote, das beste zuerst\n" +
+	"• ANNEHMEN – das beste Gebot annehmen (mit Rückfrage)\n" +
 	"• RÜCKRUF – wir rufen Sie an\n" +
 	"• ABBRECHEN – laufende Eingabe abbrechen\n" +
-	"• STOP – keine Benachrichtigungen mehr (START schaltet sie wieder an)\n" +
+	"• STOP – keine WhatsApp mehr, dann informieren wir per SMS (START schaltet WhatsApp wieder an)\n" +
 	"Sie können auch gleich schreiben, z. B. „2 Tonnen Perle, Ernte 2026, Pellets“.";
 
 const FORM_BUTTONS: Button[] = [
@@ -56,33 +56,31 @@ const FORM_BUTTONS: Button[] = [
 	{ id: "form:Extrakt", title: "Extrakt" },
 ];
 
+const YES = /^(ja|jo|jawohl|passt|ok|okay|genau|richtig|verkaufen)\b/;
+const NO = /^(nein|ne|nee|nicht|falsch)\b/;
+
 export async function handleStatuses(statuses: StatusUpdate[]): Promise<void> {
 	for (const s of statuses) await updateMessageStatus(s.id, s.status, s.error);
 }
 
-export async function handleInbound(msg: Inbound): Promise<void> {
+export async function handleInbound(msg: Inbound, origin: string): Promise<void> {
 	const phone = normalizePhone(msg.from);
 	if (!phone) return;
 
 	let farmer = await getFarmerByPhone(phone);
-	const fresh = await logInbound(
-		phone,
-		farmer?.id ?? null,
-		msg.id,
-		msg.kind === "button" ? "interactive" : msg.kind,
-		msg.text ?? msg.buttonId,
-	);
-	if (!fresh) return; // doppelt zugestellter Webhook
+	const kind = msg.kind === "button" ? "interactive" : msg.kind;
+	if (!(await logInbound(phone, farmer?.id ?? null, msg.id, kind, msg.text ?? msg.buttonId)))
+		return; // delivered twice
 
 	const text = (msg.text ?? "").trim();
 	const lower = text.toLowerCase();
 	const button = msg.buttonId ?? "";
 
-	// 1) Verbindungscode von der Seite /connect: "HOPPS ABC123"
+	// 1) Code from the /connect page: "HOPPS ABC123"
 	const code = /^hopps\s+([a-z0-9]{6})$/i.exec(text)?.[1];
 	if (code) {
-		farmer = await connectWithCode(code, phone, farmer, msg.name);
-		if (!farmer) {
+		const linked = await connectWithCode(code, phone, farmer, msg.name);
+		if (!linked) {
 			const f = await upsertFarmer(phone, msg.name);
 			await markInbound(f);
 			await reply(
@@ -92,17 +90,17 @@ export async function handleInbound(msg: Inbound): Promise<void> {
 			);
 			return;
 		}
-		await markInbound(farmer);
-		await insertEvent({ type: "whatsapp_connected", farmerId: farmer.id, delivery: "none" });
+		await markInbound(linked);
+		await insertEvent({ type: "whatsapp_connected", farmerId: linked.id, delivery: "none" });
 		await reply(
-			farmer,
-			`Servus${farmer.name ? " " + farmer.name : ""}, Ihr WhatsApp ist jetzt mit Hops genommen verbunden. Hier bekommen Sie alle Neuigkeiten zu Ihren Angeboten.`,
+			linked,
+			`Servus${linked.name ? " " + linked.name : ""}, Ihr WhatsApp ist jetzt mit Hops genommen verbunden. Hier bekommen Sie jedes Gebot und können es direkt annehmen.`,
 			MENU_BUTTONS,
 		);
 		return;
 	}
 
-	// 2) Unbekannte Nummer: automatisch als Quelle verbinden
+	// 2) Unknown number: connect automatically as a source
 	if (!farmer) {
 		farmer = await upsertFarmer(phone, msg.name);
 		await markInbound(farmer);
@@ -110,7 +108,7 @@ export async function handleInbound(msg: Inbound): Promise<void> {
 		if (!isOfferText(text) && !isCommand(lower, button)) {
 			await reply(
 				farmer,
-				`Grüß Gott${farmer.name ? " " + farmer.name : ""}, hier ist der Hopfenmakler von Hops genommen. Wir verkaufen Ihren Hopfen direkt an Brauereien. Was möchten Sie tun?`,
+				`Grüß Gott${farmer.name ? " " + farmer.name : ""}, hier ist der Hopfenmakler von Hops genommen. Sie melden Ihren Hopfen einmal, wir holen Gebote von mehreren Abnehmern ein, und Sie nehmen das beste an. Was möchten Sie tun?`,
 				MENU_BUTTONS,
 			);
 			return;
@@ -128,7 +126,7 @@ export async function handleInbound(msg: Inbound): Promise<void> {
 		return;
 	}
 
-	// 3) Befehle, die immer gehen
+	// 3) Commands that always work
 	if (button === "help" || /^(hilfe|menü|menu|\?)$/.test(lower))
 		return void (await reply(farmer, HELP, MENU_BUTTONS));
 	if (button === "cancel" || /^(abbrechen|abbruch)$/.test(lower)) {
@@ -140,33 +138,47 @@ export async function handleInbound(msg: Inbound): Promise<void> {
 		await insertEvent({ type: "whatsapp_stopped", farmerId: farmer.id, delivery: "none" });
 		return void (await reply(
 			farmer,
-			"Sie bekommen keine Benachrichtigungen mehr. Mit START schalten Sie sie wieder an.",
+			"Sie bekommen keine WhatsApp mehr, neue Gebote kommen per SMS. Mit START schalten Sie WhatsApp wieder an.",
 		));
 	}
 	if (/^start$/.test(lower)) {
 		await updateFarmer(farmer.id, { whatsapp_status: "connected" });
 		await insertEvent({ type: "whatsapp_started", farmerId: farmer.id, delivery: "none" });
-		return void (await reply(farmer, "Benachrichtigungen sind wieder an.", MENU_BUTTONS));
+		return void (await reply(farmer, "WhatsApp ist wieder an.", MENU_BUTTONS));
 	}
-	if (button === "status" || /^status$/.test(lower)) return statusReply(farmer);
-	if (button.startsWith("callback:") || /^(rückruf|rueckruf|anrufen)/.test(lower))
-		return callbackRequest(farmer, button);
-	const withdrawNr = /^(zurückziehen|zurueckziehen|zurückzug)\s*(\d+)?$/.exec(lower);
-	if (withdrawNr || button.startsWith("withdraw:"))
-		return withdraw(farmer, withdrawNr?.[2], button);
+	if (button === "bids" || /^(status|gebote?|meine gebote)$/.test(lower))
+		return bidsReply(farmer, origin);
+	if (button === "callback" || /^(rückruf|rueckruf|anrufen)/.test(lower))
+		return callbackRequest(farmer);
+	if (button.startsWith("accept:"))
+		return askAccept(farmer, Number(button.slice("accept:".length)));
+	if (button.startsWith("confirm_accept:"))
+		return confirmAccept(farmer, Number(button.slice("confirm_accept:".length)), origin);
+	if (/^(annehmen|bestes annehmen)$/.test(lower)) return askAccept(farmer);
 
-	// 4) Angebot Schritt für Schritt
+	// 4) Running dialog: accept question or offer step by step
 	const session = await getSession(phone);
-	if (button === "new_offer" || /^(angebot|neu|neues angebot|verkaufen)$/.test(lower)) {
+	if (button === "new_offer" || /^(angebot|neu|neues angebot|hopfen melden|melden)$/.test(lower))
 		return askNext(farmer, { name: farmer.name ?? undefined });
+	if (session?.state === "accept") {
+		await clearSession(phone);
+		if (YES.test(lower) && session.draft.matchId)
+			return confirmAccept(farmer, session.draft.matchId, origin);
+		if (NO.test(lower))
+			return void (await reply(
+				farmer,
+				"Alles klar, nichts verkauft. Die Gebote bleiben offen.",
+				MENU_BUTTONS,
+			));
+	} else if (session) {
+		return continueOffer(farmer, session.state, session.draft, text, button, origin);
 	}
-	if (session) return continueOffer(farmer, session.state, session.draft, text, button);
 	if (isOfferText(text)) return askNext(farmer, prefill({ name: farmer.name ?? undefined }, text));
 
 	await reply(farmer, "Was möchten Sie tun?", MENU_BUTTONS);
 }
 
-async function markInbound(f: Farmer): Promise<void> {
+async function markInbound(f: FarmerRow): Promise<void> {
 	const status = f.whatsapp_status === "stopped" ? "stopped" : "connected";
 	const ts = nowIso();
 	await updateFarmer(f.id, { last_inbound_at: ts, whatsapp_status: status });
@@ -177,42 +189,37 @@ async function markInbound(f: Farmer): Promise<void> {
 async function connectWithCode(
 	code: string,
 	phone: string,
-	existing: Farmer | null,
+	existing: FarmerRow | null,
 	profileName?: string,
-): Promise<Farmer | null> {
+): Promise<FarmerRow | null> {
 	const byCode = await getFarmerByCode(code);
 	if (!byCode) return null;
+	const name = byCode.name ?? profileName ?? null;
 	if (byCode.phone === phone) {
-		await updateFarmer(byCode.id, { connect_code: null, name: byCode.name ?? profileName ?? null });
-		return { ...byCode, connect_code: null, name: byCode.name ?? profileName ?? null };
+		await updateFarmer(byCode.id, { connect_code: null, name });
+		return { ...byCode, connect_code: null, name };
 	}
-	// Code wurde von einer anderen WhatsApp-Nummer gesendet: diese Nummer zählt.
+	// The code came from another WhatsApp number: that number counts
 	if (existing) {
-		await updateFarmer(existing.id, { name: existing.name ?? byCode.name ?? profileName ?? null });
+		await updateFarmer(existing.id, { name: existing.name ?? name });
 		await updateFarmer(byCode.id, { connect_code: null });
 		await deleteFarmerIfUnused(byCode.id);
-		return { ...existing, name: existing.name ?? byCode.name ?? profileName ?? null };
+		return { ...existing, name: existing.name ?? name };
 	}
-	await updateFarmer(byCode.id, {
-		phone,
-		connect_code: null,
-		name: byCode.name ?? profileName ?? null,
-	});
-	return { ...byCode, phone, connect_code: null, name: byCode.name ?? profileName ?? null };
+	await updateFarmer(byCode.id, { phone, connect_code: null, name });
+	return { ...byCode, phone, connect_code: null, name };
 }
 
 function isCommand(lower: string, button: string): boolean {
 	return (
 		!!button ||
-		/^(hilfe|menü|menu|\?|abbrechen|stop|start|status|angebot|neu|verkaufen|rückruf|rueckruf|zurückziehen)/.test(
+		/^(hilfe|menü|menu|\?|abbrechen|stop|start|status|gebote?|annehmen|angebot|neu|melden|rückruf|rueckruf)/.test(
 			lower,
 		)
 	);
 }
 
-function isOfferText(text: string): boolean {
-	return !!findVariety(text) && parseQuantityKg(text) !== null;
-}
+const isOfferText = (text: string) => !!findVariety(text) && parseQuantityKg(text) !== null;
 
 function prefill(d: Draft, text: string): Draft {
 	return {
@@ -225,7 +232,9 @@ function prefill(d: Draft, text: string): Draft {
 	};
 }
 
-async function askNext(farmer: Farmer, d: Draft, hint?: string): Promise<void> {
+// ---------- Report hops step by step ----------
+
+async function askNext(farmer: FarmerRow, d: Draft, hint?: string): Promise<void> {
 	const p = hint ? hint + "\n" : "";
 	const ask = async (state: string, q: string, buttons?: Button[]) => {
 		await saveSession(farmer.phone, state, d);
@@ -239,37 +248,54 @@ async function askNext(farmer: Farmer, d: Draft, hint?: string): Promise<void> {
 		);
 	if (!d.quantityKg)
 		return ask("quantity", "Wie viel ist es? (z. B. „2 Tonnen“, „500 kg“ oder „4 Zentner“)");
-	if (!d.harvestYear) return ask("year", "Aus welchem Erntejahr?");
+	if (!d.harvestYear)
+		return ask(
+			"year",
+			"Aus welchem Erntejahr? (Ein künftiges Jahr geht auch, dann fragen wir nach einem Abnahmevertrag.)",
+		);
 	if (!d.form) return ask("form", "In welcher Form?", FORM_BUTTONS);
 	if (!d.region)
 		return ask("region", "Aus welchem Anbaugebiet? (z. B. Hallertau, Spalt, Tettnang)");
 	if (!d.priceAsked)
-		return ask("price", "Haben Sie eine Preisvorstellung pro Kilo? (z. B. „9,50“ oder „keine“)");
+		return ask(
+			"price",
+			"Haben Sie eine Preisvorstellung pro Kilo? Die sehen nur Sie, nicht die Abnehmer. (z. B. „3,20“ oder „keine“)",
+		);
 	await saveSession(farmer.phone, "confirm", d);
+	const line = offerLine({
+		variety: d.variety,
+		quantityKg: d.quantityKg,
+		harvestYear: d.harvestYear,
+		form: d.form,
+	});
+	const price =
+		d.priceIdeaEurPerKg !== undefined
+			? `, Preisidee ${formatEur(d.priceIdeaEurPerKg)}/kg (sehen nur Sie)`
+			: "";
 	await reply(
 		farmer,
-		`${p}Passt das so?\n${offerSummary({ variety: d.variety, quantityKg: d.quantityKg, harvestYear: d.harvestYear, form: d.form, region: d.region, priceIdeaEurPerKg: d.priceIdeaEurPerKg })}`,
+		`${p}Stimmt das so?\n${line}, ${d.region}${price}\nWir fragen dann automatisch mehrere Abnehmer nach Geboten. Verkauft wird erst, wenn Sie ein Gebot annehmen.`,
 		[
-			{ id: "confirm_offer", title: "Ja, einstellen" },
+			{ id: "confirm_offer", title: "Ja, anfragen" },
 			{ id: "cancel", title: "Abbrechen" },
 		],
 	);
 }
 
 async function continueOffer(
-	farmer: Farmer,
+	farmer: FarmerRow,
 	state: string,
 	d: Draft,
 	text: string,
 	button: string,
+	origin: string,
 ): Promise<void> {
 	switch (state) {
 		case "name": {
 			const name = cleanName(text);
 			if (!name) return askNext(farmer, d, "Das hab ich nicht verstanden.");
-			d.name = name;
 			await updateFarmer(farmer.id, { name: farmer.name ?? name });
-			return askNext(farmer, d);
+			return askNext(farmer, { ...d, name });
 		}
 		case "variety": {
 			const v = findVariety(text) ?? cleanName(text);
@@ -302,22 +328,25 @@ async function continueOffer(
 			return askNext(farmer, { ...d, priceIdeaEurPerKg: pr.value, priceAsked: true });
 		}
 		case "confirm": {
-			if (button === "confirm_offer" || /^(ja|jo|passt|ok|okay|genau|richtig)\b/i.test(text)) {
+			if (button === "confirm_offer" || YES.test(text.toLowerCase())) {
 				await clearSession(farmer.phone);
-				await createOffer({
-					farmerName: d.name ?? farmer.name ?? "Unbekannt",
-					farmerPhone: farmer.phone,
-					variety: d.variety!,
-					quantityKg: d.quantityKg!,
-					harvestYear: d.harvestYear!,
-					form: d.form!,
-					region: d.region!,
-					priceIdeaEurPerKg: d.priceIdeaEurPerKg,
-					source: "whatsapp",
-				});
+				await createOffer(
+					{
+						farmerName: d.name ?? farmer.name ?? "Unbekannt",
+						farmerPhone: farmer.phone,
+						variety: d.variety!,
+						quantityKg: d.quantityKg!,
+						harvestYear: d.harvestYear!,
+						form: d.form!,
+						region: d.region!,
+						priceIdeaEurPerKg: d.priceIdeaEurPerKg,
+						source: "whatsapp",
+					},
+					origin,
+				);
 				return;
 			}
-			if (/^(nein|falsch|ändern)\b/i.test(text)) {
+			if (NO.test(text.toLowerCase())) {
 				await clearSession(farmer.phone);
 				return void (await reply(farmer, "Kein Problem, dann fangen wir neu an.", MENU_BUTTONS));
 			}
@@ -329,70 +358,86 @@ async function continueOffer(
 	}
 }
 
-async function statusReply(farmer: Farmer): Promise<void> {
-	const offers = await listOffers(farmer.id, 5);
+// ---------- Check and accept bids ----------
+
+async function bidsReply(farmer: FarmerRow, origin: string): Promise<void> {
+	const offers = await listOffers({ phone: farmer.phone }, 3);
 	if (!offers.length)
-		return void (await reply(farmer, "Sie haben noch kein Angebot eingestellt.", [
-			{ id: "new_offer", title: "Neues Angebot" },
+		return void (await reply(farmer, "Sie haben noch nichts gemeldet.", [
+			{ id: "new_offer", title: "Hopfen melden" },
 		]));
+	const overview = await bidsOverview(offers);
 	const lines: string[] = [];
-	let nr = 0;
-	for (const o of offers) {
-		const matches = await listMatches(o.id);
-		const replied = matches.filter((m) => m.status === "replied");
-		const label =
-			o.status === "withdrawn"
-				? "zurückgezogen"
-				: `${matches.length} Brauerei(en), ${replied.length} Antwort(en)`;
-		lines.push(
-			`${o.status === "open" ? `${++nr})` : "–"} ${o.variety}, ${o.quantity_kg.toLocaleString("de-DE")} kg, Ernte ${o.harvest_year}: ${label}`,
-		);
-		for (const m of replied) lines.push(`   ↳ ${m.buyer_name} (${m.country}) hat geantwortet`);
+	for (const o of overview) {
+		lines.push(o.text);
+		for (const [i, b] of o.bids.slice(0, 3).entries())
+			lines.push(`   ${i + 1}. ${eur(b.bid_eur_per_kg!)} von ${b.buyer_name}`);
 	}
+	const open = overview.find((o) => o.best);
+	const buttons: Button[] = open?.best
+		? [{ id: `accept:${open.best.id}`, title: "Bestes annehmen" }]
+		: [];
+	buttons.push({ id: "callback", title: "Rückruf bitte" });
 	await reply(
 		farmer,
-		`Ihre Angebote:\n${lines.join("\n")}\n\nZurückziehen: „ZURÜCKZIEHEN 1“. Rückruf: „RÜCKRUF“.`,
-		[
-			{ id: "new_offer", title: "Neues Angebot" },
-			{ id: "callback:", title: "Rückruf bitte" },
-		],
+		`${lines.join("\n")}${open ? "\n\nMit ANNEHMEN nehmen Sie das beste Gebot an (mit Rückfrage)." : ""}\nAlle Details: ${farmerUrl(origin, overview[0]!.offer)}`,
+		buttons,
+		overview[0]!.offer.id,
 	);
 }
 
-async function callbackRequest(farmer: Farmer, button: string): Promise<void> {
-	const matchId = Number(button.split(":")[1]) || undefined;
-	const match = matchId ? await getMatch(matchId) : null;
+async function askAccept(farmer: FarmerRow, matchId?: number): Promise<void> {
+	let id = matchId;
+	if (!id)
+		id = (await bidsOverview(await listOffers({ phone: farmer.phone }, 3))).find((o) => o.best)
+			?.best?.id;
+	const m = id ? await getMatch(id) : null;
+	const o = m && (await getOffer(m.offer_id));
+	if (
+		!m ||
+		!o ||
+		o.farmer_phone !== farmer.phone ||
+		m.status !== "replied" ||
+		o.status === "verkauft"
+	)
+		return void (await reply(farmer, "Dazu finde ich kein offenes Gebot.", [
+			{ id: "bids", title: "Meine Gebote" },
+		]));
+	await saveSession(farmer.phone, "accept", { matchId: m.id });
+	await insertEvent({
+		type: "accept_requested",
+		farmerId: farmer.id,
+		offerId: o.id,
+		matchId: m.id,
+		delivery: "none",
+	});
+	const qty = (m.bid_quantity_kg ?? o.quantity_kg).toLocaleString("de-DE");
+	await reply(
+		farmer,
+		`Wirklich verkaufen?\n${qty} kg ${o.variety} an ${m.buyer_name} zu ${eur(m.bid_eur_per_kg!)}.\n${m.buyer_name} bekommt Ihren Namen und Ihre Telefonnummer und meldet sich zur Abwicklung. Alle anderen Bieter bekommen eine Absage.`,
+		[
+			{ id: `confirm_accept:${m.id}`, title: "Ja, verkaufen" },
+			{ id: "cancel", title: "Nein" },
+		],
+		o.id,
+	);
+}
+
+async function confirmAccept(farmer: FarmerRow, matchId: number, origin: string): Promise<void> {
+	await clearSession(farmer.phone);
+	const r = await acceptBidForPhone(farmer.phone, matchId, origin);
+	// On success the grower gets "Verkauft!" from the flow, so only report errors here
+	if (!r.ok) await reply(farmer, r.text, [{ id: "bids", title: "Meine Gebote" }]);
+}
+
+async function callbackRequest(farmer: FarmerRow): Promise<void> {
+	const [latest] = await listOffers({ phone: farmer.phone }, 1);
 	await insertEvent({
 		type: "callback_requested",
 		farmerId: farmer.id,
-		offerId: match?.offer_id,
-		matchId: match?.id,
-		message: match ? `Rückruf zu ${match.buyer_name}` : "Rückruf gewünscht",
+		offerId: latest?.id,
+		message: "Rückruf gewünscht",
 		delivery: "none",
 	});
-	await reply(
-		farmer,
-		`Alles klar, wir rufen Sie unter ${farmer.phone} zurück${match ? ` wegen ${match.buyer_name}` : ""}.`,
-	);
-}
-
-async function withdraw(farmer: Farmer, nr: string | undefined, button: string): Promise<void> {
-	let offerId = button.startsWith("withdraw:") ? button.slice(9) : undefined;
-	if (!offerId) {
-		const open = (await listOffers(farmer.id, 5)).filter((o) => o.status === "open");
-		if (!nr)
-			return void (await reply(
-				farmer,
-				"Welches Angebot? Schreiben Sie z. B. „ZURÜCKZIEHEN 1“. Die Nummern stehen bei STATUS.",
-			));
-		offerId = open[Number(nr) - 1]?.id;
-	}
-	const offer = offerId ? await getOffer(offerId) : null;
-	if (!offer || offer.farmer_id !== farmer.id || offer.status !== "open")
-		return void (await reply(
-			farmer,
-			"Das Angebot finde ich nicht. Schauen Sie bei STATUS nach der Nummer.",
-			[{ id: "status", title: "Status" }],
-		));
-	await withdrawOffer(offer.id);
+	await reply(farmer, `Alles klar, wir rufen Sie unter ${farmer.phone} zurück.`);
 }

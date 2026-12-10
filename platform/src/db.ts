@@ -1,19 +1,279 @@
 import type {
+	Buyer,
 	BuyerMatch,
+	BuyerType,
 	Farmer,
 	HopOffer,
 	OfferSource,
+	OutboxMessage,
 	PlatformEvent,
 	WhatsAppStatus,
 } from "../../shared/types.ts";
 import { env } from "./env.ts";
 
-const db = () => env.DB;
+// Rows as stored in D1 (snake_case), their mapping to the shared types, and small queries
+
+export const db = () => env.DB;
 export const nowIso = () => new Date().toISOString();
+const opt = <T>(v: T | null): T | undefined => (v === null ? undefined : v);
 
-// ---------- Landwirte ----------
+// ---------- Offers ----------
 
-type FarmerRow = {
+export type OfferRow = {
+	id: string;
+	farmer_name: string;
+	farmer_phone: string;
+	region: string;
+	variety: string;
+	quantity_kg: number;
+	harvest_year: number;
+	form: string;
+	price_idea_eur_per_kg: number | null;
+	status: "neu" | "angefragt" | "verkauft";
+	farmer_token: string | null;
+	created_at: string;
+	source: OfferSource;
+	farmer_id: string | null;
+};
+
+export const toOffer = (r: OfferRow): HopOffer => ({
+	id: r.id,
+	farmerName: r.farmer_name,
+	farmerPhone: r.farmer_phone,
+	region: r.region,
+	variety: r.variety,
+	quantityKg: r.quantity_kg,
+	harvestYear: r.harvest_year,
+	form: r.form,
+	priceIdeaEurPerKg: opt(r.price_idea_eur_per_kg),
+	status: r.status,
+	source: r.source,
+	farmerId: opt(r.farmer_id),
+	createdAt: r.created_at,
+});
+
+export async function insertOffer(r: OfferRow): Promise<void> {
+	await db()
+		.prepare(
+			`INSERT INTO offers (id, farmer_name, farmer_phone, region, variety, quantity_kg, harvest_year, form, price_idea_eur_per_kg, status, farmer_token, created_at, source, farmer_id)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		)
+		.bind(
+			r.id,
+			r.farmer_name,
+			r.farmer_phone,
+			r.region,
+			r.variety,
+			r.quantity_kg,
+			r.harvest_year,
+			r.form,
+			r.price_idea_eur_per_kg,
+			r.status,
+			r.farmer_token,
+			r.created_at,
+			r.source,
+			r.farmer_id,
+		)
+		.run();
+}
+
+export const getOffer = (id: string) =>
+	db().prepare("SELECT * FROM offers WHERE id = ?").bind(id).first<OfferRow>();
+
+export const getOfferByToken = (token: string) =>
+	db().prepare("SELECT * FROM offers WHERE farmer_token = ?").bind(token).first<OfferRow>();
+
+export async function listOffers(
+	filter: { farmerId?: string; phone?: string } = {},
+	limit = 200,
+): Promise<OfferRow[]> {
+	const q = filter.farmerId
+		? db()
+				.prepare("SELECT * FROM offers WHERE farmer_id = ? ORDER BY created_at DESC LIMIT ?")
+				.bind(filter.farmerId, limit)
+		: filter.phone
+			? db()
+					.prepare("SELECT * FROM offers WHERE farmer_phone = ? ORDER BY created_at DESC LIMIT ?")
+					.bind(filter.phone, limit)
+			: db().prepare("SELECT * FROM offers ORDER BY created_at DESC LIMIT ?").bind(limit);
+	return (await q.all<OfferRow>()).results;
+}
+
+// ---------- Buyers ----------
+
+export type BuyerRow = {
+	id: string;
+	name: string;
+	type: BuyerType;
+	email: string | null;
+	phone: string | null;
+	city: string | null;
+	country: string;
+	lat: number | null;
+	lon: number | null;
+	priority: number;
+	varieties: string;
+	notes: string | null;
+	source: "kartei" | "openbrewerydb";
+	external_id: string | null;
+	active: number;
+	created_at: string;
+};
+
+export const toBuyer = (r: BuyerRow): Buyer => ({
+	id: r.id,
+	name: r.name,
+	type: r.type,
+	email: opt(r.email),
+	phone: opt(r.phone),
+	city: opt(r.city),
+	country: r.country,
+	lat: opt(r.lat),
+	lon: opt(r.lon),
+	priority: Math.min(3, Math.max(1, r.priority)) as Buyer["priority"],
+	varieties: r.varieties
+		.split(",")
+		.map((s) => s.trim())
+		.filter(Boolean),
+	notes: opt(r.notes),
+	source: r.source,
+	externalId: opt(r.external_id),
+	active: r.active === 1,
+	createdAt: r.created_at,
+});
+
+export const getBuyers = async () =>
+	(await db().prepare("SELECT * FROM buyers ORDER BY priority, name").all<BuyerRow>()).results.map(
+		toBuyer,
+	);
+
+export const getBuyerRow = (id: string) =>
+	db().prepare("SELECT * FROM buyers WHERE id = ?").bind(id).first<BuyerRow>();
+
+// ---------- Matches (one request to one buyer, incl. the bid) ----------
+
+export type MatchRow = {
+	id: number;
+	offer_id: string;
+	buyer_id: string | null;
+	buyer_name: string;
+	buyer_type: BuyerType | null;
+	country: string;
+	channel: "email" | "marketplace";
+	contact: string | null;
+	reason: string;
+	status: BuyerMatch["status"];
+	token: string | null;
+	bid_eur_per_kg: number | null;
+	bid_quantity_kg: number | null;
+	bid_note: string | null;
+	bid_at: string | null;
+	created_at?: string | null;
+	updated_at?: string | null;
+};
+
+// The link token stays internal, it doesn't belong in the dashboard
+export const toMatch = (r: MatchRow): BuyerMatch => ({
+	id: String(r.id),
+	offerId: r.offer_id,
+	buyerId: opt(r.buyer_id),
+	buyerName: r.buyer_name,
+	buyerType: opt(r.buyer_type),
+	country: r.country,
+	channel: r.channel,
+	contact: opt(r.contact),
+	reason: r.reason,
+	status: r.status,
+	bidEurPerKg: opt(r.bid_eur_per_kg),
+	bidQuantityKg: opt(r.bid_quantity_kg),
+	bidNote: opt(r.bid_note),
+	bidAt: opt(r.bid_at),
+});
+
+export const getMatches = async (offerId: string) =>
+	(
+		await db()
+			.prepare("SELECT * FROM matches WHERE offer_id = ? ORDER BY id")
+			.bind(offerId)
+			.all<MatchRow>()
+	).results;
+
+export const getMatch = (id: number) =>
+	db().prepare("SELECT * FROM matches WHERE id = ?").bind(id).first<MatchRow>();
+
+export const getMatchByToken = (token: string) =>
+	db().prepare("SELECT * FROM matches WHERE token = ?").bind(token).first<MatchRow>();
+
+/** Bids still open for acceptance, best first */
+export const openBids = (matches: MatchRow[]) =>
+	matches
+		.filter((m) => m.status === "replied" && m.bid_eur_per_kg !== null)
+		.sort((a, b) => b.bid_eur_per_kg! - a.bid_eur_per_kg!);
+
+// ---------- Outbox (SMS, email, WhatsApp) ----------
+
+export type MessageRow = {
+	id: number;
+	offer_id: string | null;
+	channel: OutboxMessage["channel"];
+	to_addr: string;
+	subject: string | null;
+	body: string;
+	status: OutboxMessage["status"];
+	error: string | null;
+	created_at: string;
+};
+
+export const toMessage = (r: MessageRow): OutboxMessage => ({
+	id: r.id,
+	offerId: opt(r.offer_id),
+	channel: r.channel,
+	to: r.to_addr,
+	subject: opt(r.subject),
+	body: r.body,
+	status: r.status,
+	error: opt(r.error),
+	createdAt: r.created_at,
+});
+
+export async function logOutbox(m: {
+	offerId?: string;
+	channel: OutboxMessage["channel"];
+	to: string;
+	subject?: string;
+	body: string;
+	status: OutboxMessage["status"];
+	error?: string;
+}): Promise<void> {
+	await db()
+		.prepare(
+			"INSERT INTO messages (offer_id, channel, to_addr, subject, body, status, error, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+		)
+		.bind(
+			m.offerId ?? null,
+			m.channel,
+			m.to,
+			m.subject ?? null,
+			m.body,
+			m.status,
+			m.error ?? null,
+			nowIso(),
+		)
+		.run();
+}
+
+export async function listOutbox(offerId?: string | null): Promise<OutboxMessage[]> {
+	const stmt = offerId
+		? db()
+				.prepare("SELECT * FROM messages WHERE offer_id = ? ORDER BY id DESC LIMIT 200")
+				.bind(offerId)
+		: db().prepare("SELECT * FROM messages ORDER BY id DESC LIMIT 200");
+	return (await stmt.all<MessageRow>()).results.map(toMessage);
+}
+
+// ---------- Growers ----------
+
+export type FarmerRow = {
 	id: string;
 	name: string | null;
 	phone: string;
@@ -25,27 +285,22 @@ type FarmerRow = {
 
 export const toFarmer = (r: FarmerRow): Farmer => ({
 	id: r.id,
-	name: r.name ?? undefined,
+	name: opt(r.name),
 	phone: r.phone,
 	whatsappStatus: r.whatsapp_status,
-	lastInboundAt: r.last_inbound_at ?? undefined,
+	lastInboundAt: opt(r.last_inbound_at),
 	createdAt: r.created_at,
 });
 
-export async function getFarmerByPhone(phone: string): Promise<FarmerRow | null> {
-	return db().prepare("SELECT * FROM farmers WHERE phone = ?").bind(phone).first<FarmerRow>();
-}
-
-export async function getFarmer(id: string): Promise<FarmerRow | null> {
-	return db().prepare("SELECT * FROM farmers WHERE id = ?").bind(id).first<FarmerRow>();
-}
-
-export async function getFarmerByCode(code: string): Promise<FarmerRow | null> {
-	return db()
+export const getFarmerByPhone = (phone: string) =>
+	db().prepare("SELECT * FROM farmers WHERE phone = ?").bind(phone).first<FarmerRow>();
+export const getFarmer = (id: string) =>
+	db().prepare("SELECT * FROM farmers WHERE id = ?").bind(id).first<FarmerRow>();
+export const getFarmerByCode = (code: string) =>
+	db()
 		.prepare("SELECT * FROM farmers WHERE connect_code = ?")
 		.bind(code.toUpperCase())
 		.first<FarmerRow>();
-}
 
 export async function listFarmers(): Promise<FarmerRow[]> {
 	return (
@@ -53,7 +308,7 @@ export async function listFarmers(): Promise<FarmerRow[]> {
 	).results;
 }
 
-/** Legt den Landwirt an oder holt ihn; ein fehlender Name wird ergänzt. */
+/** Gets the grower or creates them; fills in a missing name. */
 export async function upsertFarmer(phone: string, name?: string): Promise<FarmerRow> {
 	const existing = await getFarmerByPhone(phone);
 	if (existing) {
@@ -103,159 +358,7 @@ export async function deleteFarmerIfUnused(id: string): Promise<void> {
 	if (!used) await db().prepare("DELETE FROM farmers WHERE id = ?").bind(id).run();
 }
 
-// ---------- Angebote ----------
-
-export type OfferRow = {
-	id: string;
-	farmer_name: string;
-	farmer_phone: string;
-	region: string;
-	variety: string;
-	quantity_kg: number;
-	harvest_year: number;
-	form: string;
-	price_idea_eur_per_kg: number | null;
-	created_at: string;
-	source: OfferSource;
-	farmer_id: string | null;
-	status: "open" | "withdrawn";
-};
-
-export const toOffer = (r: OfferRow): HopOffer => ({
-	id: r.id,
-	farmerName: r.farmer_name,
-	farmerPhone: r.farmer_phone,
-	region: r.region,
-	variety: r.variety,
-	quantityKg: r.quantity_kg,
-	harvestYear: r.harvest_year,
-	form: r.form,
-	priceIdeaEurPerKg: r.price_idea_eur_per_kg ?? undefined,
-	createdAt: r.created_at,
-	source: r.source,
-	farmerId: r.farmer_id ?? undefined,
-	status: r.status,
-});
-
-export async function insertOffer(o: HopOffer): Promise<void> {
-	await db()
-		.prepare(
-			`INSERT INTO offers (id, farmer_name, farmer_phone, region, variety, quantity_kg, harvest_year, form, price_idea_eur_per_kg, created_at, source, farmer_id, status)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open')`,
-		)
-		.bind(
-			o.id,
-			o.farmerName,
-			o.farmerPhone,
-			o.region,
-			o.variety,
-			o.quantityKg,
-			o.harvestYear,
-			o.form,
-			o.priceIdeaEurPerKg ?? null,
-			o.createdAt,
-			o.source ?? "api",
-			o.farmerId ?? null,
-		)
-		.run();
-}
-
-export async function getOffer(id: string): Promise<OfferRow | null> {
-	return db().prepare("SELECT * FROM offers WHERE id = ?").bind(id).first<OfferRow>();
-}
-
-export async function listOffers(farmerId?: string, limit = 200): Promise<OfferRow[]> {
-	const q = farmerId
-		? db()
-				.prepare("SELECT * FROM offers WHERE farmer_id = ? ORDER BY created_at DESC LIMIT ?")
-				.bind(farmerId, limit)
-		: db().prepare("SELECT * FROM offers ORDER BY created_at DESC LIMIT ?").bind(limit);
-	return (await q.all<OfferRow>()).results;
-}
-
-export async function setOfferStatus(id: string, status: "open" | "withdrawn"): Promise<void> {
-	await db().prepare("UPDATE offers SET status = ? WHERE id = ?").bind(status, id).run();
-}
-
-// ---------- Matches ----------
-
-type MatchRow = {
-	id: number;
-	offer_id: string;
-	buyer_name: string;
-	country: string;
-	channel: BuyerMatch["channel"];
-	contact: string | null;
-	reason: string;
-	status: BuyerMatch["status"];
-	created_at: string | null;
-	updated_at: string | null;
-};
-
-export const toMatch = (r: MatchRow): BuyerMatch => ({
-	id: r.id,
-	offerId: r.offer_id,
-	buyerName: r.buyer_name,
-	country: r.country,
-	channel: r.channel,
-	contact: r.contact ?? undefined,
-	reason: r.reason,
-	status: r.status,
-	createdAt: r.created_at ?? undefined,
-	updatedAt: r.updated_at ?? undefined,
-});
-
-export async function listMatches(offerId: string): Promise<MatchRow[]> {
-	return (
-		await db()
-			.prepare("SELECT * FROM matches WHERE offer_id = ? ORDER BY id")
-			.bind(offerId)
-			.all<MatchRow>()
-	).results;
-}
-
-export async function getMatch(id: number): Promise<MatchRow | null> {
-	return db().prepare("SELECT * FROM matches WHERE id = ?").bind(id).first<MatchRow>();
-}
-
-export async function insertMatch(
-	m: Omit<BuyerMatch, "id" | "createdAt" | "updatedAt">,
-): Promise<MatchRow> {
-	const ts = nowIso();
-	const row = await db()
-		.prepare(
-			`INSERT INTO matches (offer_id, buyer_name, country, channel, contact, reason, status, created_at, updated_at)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *`,
-		)
-		.bind(
-			m.offerId,
-			m.buyerName,
-			m.country,
-			m.channel,
-			m.contact ?? null,
-			m.reason,
-			m.status,
-			ts,
-			ts,
-		)
-		.first<MatchRow>();
-	if (!row) throw new Error("insert match failed");
-	return row;
-}
-
-export async function updateMatch(
-	id: number,
-	patch: { status?: BuyerMatch["status"]; contact?: string },
-): Promise<void> {
-	await db()
-		.prepare(
-			"UPDATE matches SET status = COALESCE(?, status), contact = COALESCE(?, contact), updated_at = ? WHERE id = ?",
-		)
-		.bind(patch.status ?? null, patch.contact ?? null, nowIso(), id)
-		.run();
-}
-
-// ---------- Ereignisse ----------
+// ---------- Events ----------
 
 type EventRow = {
 	id: number;
@@ -271,10 +374,10 @@ type EventRow = {
 export const toEvent = (r: EventRow): PlatformEvent => ({
 	id: r.id,
 	type: r.type,
-	farmerId: r.farmer_id ?? undefined,
-	offerId: r.offer_id ?? undefined,
-	matchId: r.match_id ?? undefined,
-	message: r.message ?? undefined,
+	farmerId: opt(r.farmer_id),
+	offerId: opt(r.offer_id),
+	matchId: opt(r.match_id),
+	message: opt(r.message),
 	delivery: r.delivery,
 	createdAt: r.created_at,
 });
@@ -319,7 +422,7 @@ export async function listEvents(filter: {
 	).results;
 }
 
-// ---------- WhatsApp-Nachrichten ----------
+// ---------- WhatsApp messages (chat history incl. delivery status from Meta) ----------
 
 export async function logInbound(
 	phone: string,
@@ -334,7 +437,7 @@ export async function logInbound(
 		)
 		.bind(farmerId, phone, waMessageId, kind, body ?? null, nowIso())
 		.run();
-	return r.meta.changes > 0; // false = schon verarbeitet (Meta schickt Webhooks ggf. doppelt)
+	return r.meta.changes > 0; // false = already processed (Meta may deliver webhooks twice)
 }
 
 export async function logOutbound(
@@ -367,7 +470,7 @@ export async function updateMessageStatus(
 		.run();
 }
 
-export async function listMessages(phone: string): Promise<Record<string, unknown>[]> {
+export async function listWaMessages(phone: string): Promise<Record<string, unknown>[]> {
 	return (
 		await db()
 			.prepare("SELECT * FROM wa_messages WHERE phone = ? ORDER BY id DESC LIMIT 200")
@@ -376,7 +479,7 @@ export async function listMessages(phone: string): Promise<Record<string, unknow
 	).results;
 }
 
-// ---------- Chat-Sitzungen ----------
+// ---------- WhatsApp chat sessions ----------
 
 export type Draft = {
 	name?: string;
@@ -387,6 +490,7 @@ export type Draft = {
 	region?: string;
 	priceIdeaEurPerKg?: number;
 	priceAsked?: boolean;
+	matchId?: number; // bid waiting for "Ja, verkaufen"
 };
 
 export async function getSession(phone: string): Promise<{ state: string; draft: Draft } | null> {

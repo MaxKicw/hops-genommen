@@ -20,8 +20,25 @@ async function offersOf(phone: string): Promise<Offer[]> {
 	return (await (await api(`/offers?farmerId=${f.id}`)).json()) as Offer[];
 }
 
+type Details = {
+	offer: Offer;
+	matches: { id: string; status: string; bidEurPerKg?: number }[];
+	messages: { channel: string; body: string }[];
+};
+const details = async (id: string) => (await (await api(`/offers/${id}`)).json()) as Details;
+const bidLinks = async (id: string) =>
+	(await details(id)).messages
+		.filter((m) => m.channel === "email")
+		.map((m) => /https:\/\/hopps\.test(\/b\/[\w-]+)/.exec(m.body)![1]!);
+const placeBid = (link: string, price: string) =>
+	exports.default.fetch(BASE + link, {
+		method: "POST",
+		headers: { "content-type": "application/x-www-form-urlencoded" },
+		body: `bidEurPerKg=${encodeURIComponent(price)}`,
+	});
+
 describe("Bestätigung nach dem Anruf", () => {
-	it("schickt mit Zustimmung die Zusammenfassung über die Vorlage (kein offenes 24-h-Fenster)", async () => {
+	it("schickt mit Zustimmung die Zusammenfassung per WhatsApp-Vorlage (kein offenes 24-h-Fenster)", async () => {
 		const res = await api("/offers", {
 			method: "POST",
 			body: JSON.stringify({
@@ -41,27 +58,31 @@ describe("Bestätigung nach dem Anruf", () => {
 		expect(out?.kind).toBe("template");
 		expect(out?.status).toBe("dry_run");
 		expect(out?.body).toContain("danke für Ihren Anruf");
-		expect(out?.body).toContain("Perle, 2.000 kg, Ernte 2026, Pellets T90, Hallertau");
-		const ev = (await events("offer_created")).at(-1);
-		expect(ev?.delivery).toBe("dry_run");
+		expect(out?.body).toContain("2.000 kg Perle, Ernte 2026, Pellets T90");
+		expect(out?.body).toContain("/p/");
+		expect((await events("offer_created")).at(-1)?.delivery).toBe("dry_run");
 	});
 
-	it("schickt ohne Zustimmung nichts, protokolliert aber das Ereignis", async () => {
-		await api("/offers", {
-			method: "POST",
-			body: JSON.stringify({
-				farmerName: "Maier",
-				farmerPhone: "+4915133333333",
-				region: "Spalt",
-				variety: "Herkules",
-				quantityKg: 500,
-				harvestYear: 2026,
-				form: "Dolden",
-				source: "phone",
-			}),
-		});
+	it("schickt ohne Zustimmung eine SMS statt WhatsApp", async () => {
+		const created = (await (
+			await api("/offers", {
+				method: "POST",
+				body: JSON.stringify({
+					farmerName: "Maier",
+					farmerPhone: "+4915133333333",
+					region: "Spalt",
+					variety: "Herkules",
+					quantityKg: 500,
+					harvestYear: 2026,
+					form: "Dolden",
+					source: "phone",
+				}),
+			})
+		).json()) as Offer;
 		expect(await lastOut("+4915133333333")).toBeNull();
-		expect((await events("offer_created")).at(-1)?.delivery).toBe("skipped");
+		expect((await events("offer_created")).at(-1)?.delivery).toBe("sms");
+		const sms = (await details(created.id)).messages.filter((m) => m.channel === "sms");
+		expect(sms).toHaveLength(1);
 	});
 });
 
@@ -77,9 +98,10 @@ describe("WhatsApp-Chat", () => {
 		const out = await lastOut("+4915144444444");
 		expect(out?.kind).toBe("interactive");
 		expect(out?.body).toContain("Hopfenmakler");
+		expect(out?.body).toContain("Gebote");
 	});
 
-	it("nimmt ein Angebot Schritt für Schritt auf", async () => {
+	it("nimmt Hopfen Schritt für Schritt auf", async () => {
 		const p = "4915155555555";
 		await waIn(p, { text: "angebot", name: "Hof Brandl" });
 		expect((await lastOut("+" + p))?.body).toContain("Welche Sorte");
@@ -95,8 +117,9 @@ describe("WhatsApp-Chat", () => {
 		expect((await lastOut("+" + p))?.body).toContain("Preisvorstellung");
 		await waIn(p, { text: "9,50" });
 		const confirm = await lastOut("+" + p);
-		expect(confirm?.body).toContain("Passt das so?");
-		expect(confirm?.body).toContain("Perle, 200 kg");
+		expect(confirm?.body).toContain("Stimmt das so?");
+		expect(confirm?.body).toContain("200 kg Perle");
+		expect(confirm?.body).toContain("Verkauft wird erst, wenn Sie ein Gebot annehmen");
 		await waIn(p, { button: "confirm_offer" });
 
 		const offers = await offersOf("+" + p);
@@ -108,18 +131,18 @@ describe("WhatsApp-Chat", () => {
 			harvestYear: new Date().getUTCFullYear(),
 		});
 		const out = await lastOut("+" + p);
-		expect(out?.kind).toBe("text"); // im 24-h-Fenster keine Vorlage nötig
-		expect(out?.body).toContain("Ihr Angebot ist eingestellt");
+		expect(out?.kind).toBe("text"); // in the 24 h window no template needed
+		expect(out?.body).toContain("Alle Gebote");
 	});
 
-	it("versteht ein Angebot in einem Satz und fragt nur, was fehlt", async () => {
+	it("versteht Hopfen in einem Satz und fragt nur, was fehlt", async () => {
 		const p = "4915166666666";
 		await waIn(p, { text: "Hallo", name: "Hof Lang" });
 		await waIn(p, { text: "2 Tonnen Perle, Ernte 2026, Pellets aus der Hallertau" });
 		expect((await lastOut("+" + p))?.body).toContain("Preisvorstellung");
 		await waIn(p, { text: "keine" });
 		expect((await lastOut("+" + p))?.body).toContain(
-			"Perle, 2.000 kg, Ernte 2026, Pellets T90, Hallertau",
+			"2.000 kg Perle, Ernte 2026, Pellets T90, Hallertau",
 		);
 		await waIn(p, { text: "ja" });
 		const offers = await offersOf("+" + p);
@@ -130,17 +153,16 @@ describe("WhatsApp-Chat", () => {
 	it("verarbeitet doppelt zugestellte Webhooks nur einmal", async () => {
 		const p = "4915177777777";
 		const { body } = await waIn(p, { text: "Hallo", name: "Doppelt" });
-		const before = await env.DB.prepare("SELECT COUNT(*) AS n FROM wa_messages WHERE phone = ?")
-			.bind("+" + p)
-			.first<{ n: number }>();
+		const count = () =>
+			env.DB.prepare("SELECT COUNT(*) AS n FROM wa_messages WHERE phone = ?")
+				.bind("+" + p)
+				.first<{ n: number }>();
+		const before = await count();
 		await exports.default.fetch(BASE + "/whatsapp/webhook", {
 			method: "POST",
 			body: JSON.stringify(body),
 		});
-		const after = await env.DB.prepare("SELECT COUNT(*) AS n FROM wa_messages WHERE phone = ?")
-			.bind("+" + p)
-			.first<{ n: number }>();
-		expect(after?.n).toBe(before?.n);
+		expect((await count())?.n).toBe(before?.n);
 	});
 
 	it("Abbrechen beendet die Eingabe", async () => {
@@ -156,104 +178,105 @@ describe("WhatsApp-Chat", () => {
 	});
 });
 
-describe("Benachrichtigungen und Prozesse", () => {
-	it("meldet Matches, Antworten und nimmt Rückruf, Status, Zurückziehen und STOP an", async () => {
+describe("Gebote per WhatsApp: melden, Gebote bekommen, bestes annehmen", () => {
+	it("läuft vom Chat bis zum Verkauf", async () => {
+		for (const [name, email] of [
+			["WA-Händler Eins", "eins@test.local"],
+			["WA-Händler Zwei", "zwei@test.local"],
+		])
+			await api("/buyers", {
+				method: "POST",
+				body: JSON.stringify({ name, email, type: "haendler", priority: 1 }),
+			});
+
 		const p = "4915199999999";
 		await waIn(p, { text: "Hallo", name: "Hof Wimmer" });
 		await waIn(p, { text: "3 Tonnen Herkules 2026 Pellets Hallertau" });
 		await waIn(p, { text: "keine" });
 		await waIn(p, { text: "ja" });
 		const [offer] = await offersOf("+" + p);
+		expect(offer.status).toBe("angefragt");
+		expect((await lastOut("+" + p))?.body).toMatch(/\d+ Abnehmer sind angefragt/);
 
-		// Connector-Team legt Matches an
-		const mres = await api(`/offers/${offer.id}/matches`, {
-			method: "POST",
-			body: JSON.stringify([
-				{
-					buyerName: "Tokyo Craft",
-					country: "JP",
-					channel: "email",
-					contact: "test@example.com",
-					reason: "braut IPAs mit Herkules",
-				},
-				{
-					buyerName: "Brew Lab",
-					country: "US",
-					channel: "marketplace",
-					reason: "sucht deutsche Bitterhopfen",
-				},
-			]),
-		});
-		expect(mres.status).toBe(201);
-		const matches = (await mres.json()) as { id: number; status: string }[];
-		expect(matches).toHaveLength(2);
-		expect(matches[0].status).toBe("matched");
-		expect((await lastOut("+" + p))?.body).toContain(
-			"2 passende Brauereien gefunden: Tokyo Craft (JP), Brew Lab (US)",
-		);
+		// Two buyers bid via their email link
+		const [l1, l2] = await bidLinks(offer.id);
+		await placeBid(l1!, "3,10");
+		const first = await lastOut("+" + p);
+		expect(first?.kind).toBe("interactive");
+		expect(first?.body).toContain("Neues Gebot für Ihre Herkules: 3,10");
+		await placeBid(l2!, "3,40");
+		expect((await lastOut("+" + p))?.body).toContain("Das ist das beste bisher");
 
-		// Brauerei antwortet -> Benachrichtigung mit Rückruf-Button
-		await api(`/matches/${matches[0].id}`, {
-			method: "PATCH",
-			body: JSON.stringify({ status: "contacted" }),
-		});
-		expect((await lastOut("+" + p))?.body).toContain("Wir haben Tokyo Craft (JP)");
-		await api(`/matches/${matches[0].id}`, {
-			method: "PATCH",
-			body: JSON.stringify({ status: "replied" }),
-		});
-		const replied = await lastOut("+" + p);
-		expect(replied?.kind).toBe("interactive");
-		expect(replied?.body).toContain("hat auf Ihr Angebot Herkules geantwortet");
+		// GEBOTE: best first
+		await waIn(p, { text: "Gebote" });
+		const list = (await lastOut("+" + p))!.body;
+		expect(list).toContain("2 Gebote");
+		expect(list.indexOf("3,40")).toBeLessThan(list.indexOf("3,10"));
 
-		// Landwirt tippt "Rückruf bitte"
-		await waIn(p, { button: `callback:${matches[0].id}` });
-		const cb = (await events("callback_requested")).at(-1);
-		expect(cb?.message).toContain("Tokyo Craft");
-		expect((await lastOut("+" + p))?.body).toContain("wir rufen Sie unter +4915199999999 zurück");
+		// Someone else cannot sell this grower's hops
+		const best = (await details(offer.id)).matches.find((m) => m.bidEurPerKg === 3.4)!;
+		await waIn("4917000000099", { button: `confirm_accept:${best.id}`, name: "Fremd" });
+		expect((await details(offer.id)).offer.status).toBe("angefragt");
 
-		// Status
-		await waIn(p, { text: "status" });
-		const status = await lastOut("+" + p);
-		expect(status?.body).toContain(
-			"1) Herkules, 3.000 kg, Ernte 2026: 2 Brauerei(en), 1 Antwort(en)",
-		);
-		expect(status?.body).toContain("Tokyo Craft (JP) hat geantwortet");
+		// ANNEHMEN asks first, "ja" sells
+		await waIn(p, { text: "annehmen" });
+		expect((await lastOut("+" + p))?.body).toContain("Wirklich verkaufen?");
+		expect((await details(offer.id)).offer.status).toBe("angefragt");
+		await waIn(p, { text: "ja" });
 
-		// Zurückziehen
-		await waIn(p, { text: "zurückziehen 1" });
-		expect((await offersOf("+" + p))[0].status).toBe("withdrawn");
-		expect((await lastOut("+" + p))?.body).toContain("zurückgezogen");
+		const after = await details(offer.id);
+		expect(after.offer.status).toBe("verkauft");
+		expect(after.matches.find((m) => m.id === best.id)?.status).toBe("accepted");
+		expect((await lastOut("+" + p))?.body).toContain("Verkauft!");
+		expect(
+			after.messages.some((m) => m.channel === "email" && m.body.includes("+4915199999999")),
+		).toBe(true);
 
-		// STOP: keine Benachrichtigungen mehr
-		await waIn(p, { text: "STOP" });
-		await api(`/matches/${matches[1].id}`, {
-			method: "PATCH",
-			body: JSON.stringify({ status: "declined" }),
-		});
-		expect((await events("match_declined")).at(-1)?.delivery).toBe("skipped");
+		// No second sale
+		await waIn(p, { button: `accept:${best.id}` });
+		expect((await lastOut("+" + p))?.body).toContain("kein offenes Gebot");
 
-		// Ereignisse fürs Dashboard
 		const evs = (await (await api(`/events?offerId=${offer.id}`)).json()) as { type: string }[];
 		expect(evs.map((e) => e.type)).toEqual(
 			expect.arrayContaining([
 				"offer_created",
-				"matches_found",
-				"match_contacted",
-				"match_replied",
-				"callback_requested",
-				"offer_withdrawn",
-				"match_declined",
+				"bid_received",
+				"accept_requested",
+				"accept_confirmed",
+				"offer_sold",
 			]),
 		);
 	});
 
-	it("lehnt ungültige Match-Status ab", async () => {
-		const res = await api("/matches/1", {
-			method: "PATCH",
-			body: JSON.stringify({ status: "gewonnen" }),
+	it("schickt nach STOP neue Gebote per SMS", async () => {
+		await api("/buyers", {
+			method: "POST",
+			body: JSON.stringify({
+				name: "SMS-Händler",
+				email: "sms@test.local",
+				type: "haendler",
+				priority: 1,
+				varieties: ["Saphir"],
+			}),
 		});
-		expect([400, 404]).toContain(res.status);
+		const p = "4915211111111";
+		await waIn(p, { text: "Hallo", name: "Hof Stopp" });
+		await waIn(p, { text: "1 Tonne Saphir 2026 Dolden Hallertau" });
+		await waIn(p, { text: "keine" });
+		await waIn(p, { text: "ja" });
+		await waIn(p, { text: "STOP" });
+		const [offer] = await offersOf("+" + p);
+		const [link] = await bidLinks(offer.id);
+		await placeBid(link!, "4");
+		expect((await events("bid_received")).at(-1)?.delivery).toBe("sms");
+	});
+
+	it("Rückruf wird als Ereignis gemerkt", async () => {
+		const p = "4915222222222";
+		await waIn(p, { text: "Hallo", name: "Hof Ruf" });
+		await waIn(p, { button: "callback" });
+		expect((await lastOut("+" + p))?.body).toContain("wir rufen Sie unter +4915222222222 zurück");
+		expect((await events("callback_requested")).at(-1)).toBeTruthy();
 	});
 });
 

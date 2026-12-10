@@ -1,61 +1,73 @@
-# 🍺 Hops genommen – der KI-Hopfenmakler
+# 🍺 Hops genommen – the AI hop broker
 
-> Ein Anruf genügt, und der Hallertauer Hopfenbauer verkauft direkt an Brauereien in aller Welt.
+> One call, several bids: a Hallertau hop grower reports their volume once by phone, we collect bids from traders, the cooperative, marketplaces and breweries.
 
 **Cloud Community Days 2026 · Track 2: Enable Bavarian Companies to do AI**
 
+**Building something? Read [`docs/FLOW.md`](docs/FLOW.md) first**: flow, required data, rules, who sees what and the MVP decisions on one page. Why we build it this way: [`docs/PRODUCT.md`](docs/PRODUCT.md).
+
+The product speaks German to growers (phone, SMS, pages). Docs are in English.
+
 ---
 
-## Das Problem
+## The problem
 
-Die Hallertau ist das größte Hopfenanbaugebiet der Welt und steckt in der schwersten Krise seit Jahrzehnten:
+The Hallertau is the world's largest hop region and is in its worst crisis in decades:
 
-| Zahl | Bedeutung |
+| Figure | Meaning |
 |---|---|
-| **−22 %** | Ernte 2026 gegenüber dem Vorjahr (rund 33.800 t) |
-| **62** | Betriebe haben 2026 aufgegeben, bundesweit bleiben 904 |
-| **80–100 Mio €** | fehlen den deutschen Hopfenpflanzern 2026 |
-| **78 % → 34 %** | Anteil der Ernte mit Abnahmevertrag, 2026 bis 2029 |
+| **−22 %** | Harvest 2026 vs. last year (about 33,800 t) |
+| **62** | Farms quit in 2026, 904 remain in Germany |
+| **80–100 M€** | Missing for German hop growers in 2026 |
+| **78 % → 34 %** | Share of the harvest under contract, 2026 to 2029 |
 
-Immer mehr Hopfen steht also **ohne Vertrag** da und muss frei verkauft werden. Digitale Marktplätze gibt es schon (z. B. [Lupulin Exchange](https://www.brewersassociation.org/member-news/lupulin-exchange-and-yakima-chief-hops-collaborate-to-launch-market-platform-in-europe/)), aber der Familienbetrieb im Feld pflegt keine Inserate auf einer englischsprachigen Plattform.
+On top, the world market is **structurally oversupplied**. Traders and brewers have full stocks, spot prices were partly below production cost.
 
-**Die Marktplätze gibt es schon, nur der Bauer kommt nicht hin. Wir sind die Brücke.**
+**What this means for 2026:** the weak harvest is mostly sold under contract; according to the growers' association hardly any free hops are left. **The real problem comes next:** contract coverage drops to 69 % for 2027 and 51 % for 2028, and new contracts are hard to get. Soon many growers will have hops without a buyer.
 
-## Die Lösung
+**The normal case today:** the grower has a forward contract with their trader or the cooperative (HVG). Whatever is left they offer to the same trader by phone and take what is offered. Prices only on request. Digital spot markets are announced (e.g. [Lupulin Exchange](https://www.brewersassociation.org/member-news/lupulin-exchange-and-yakima-chief-hops-collaborate-to-launch-market-platform-in-europe/)), but there the grower has to maintain listings themselves.
 
-Kein Formular, keine App, ein Anruf:
+**We don't replace the trader, we bring several to the table.**
 
-1. **Anruf:** Der Bauer ruft an: „Ich hab noch zwei Tonnen Perle.“ Ein Voice-Agent fragt Sorte, Menge, Erntejahr und Preisvorstellung ab.
-2. **Matching:** Die KI sucht passende Käufer, also Craft-Brauereien aus der Open Brewery DB und Marktplätze.
-3. **Vermarktung:** Connectoren stellen das Angebot auf Plattformen ein und schreiben Brauereien persönlich auf Englisch an.
-4. **Rückmeldung:** Im Dashboard sieht man live, wer angeschrieben wurde und wer antwortet. Der Bauer bekommt die Zusammenfassung und jede Neuigkeit per WhatsApp und kann dort auch selbst Angebote einstellen, den Status abfragen oder einen Rückruf anfordern.
+## The solution
 
-## Architektur
+No form, no app, one call (or one WhatsApp):
+
+1. **Call:** "Ich hab noch zwei Tonnen Perle." The voice agent asks for variety, quantity, harvest year, form and price idea and confirms everything. If the grower agrees, a WhatsApp with summary and link follows, otherwise an SMS. Growers can also report hops directly in WhatsApp.
+2. **Automatic request:** the platform immediately picks 3–5 buyers from our **buyer registry** (priority A/B/C, variety, distance) and emails each a personal bid link, no login. Nearby breweries come from Open Brewery DB. Blocked buyers are never asked.
+3. **Collect bids:** every bid goes to the grower by WhatsApp (SMS as fallback) with an "Annehmen" button. They see all bids on a mobile page, type GEBOTE in WhatsApp, or call and the agent reads them out.
+4. **Accept:** the only approval is the sale. The grower accepts one bid on their page, in WhatsApp (with a "Wirklich verkaufen?" step) or by phone. The buyer gets the grower's contact for fulfilment, everyone else a decline.
+
+A future harvest year automatically turns the offer into a **contract request** for 2027 or 2028.
+
+## Architecture
 
 ```
- Bauer ☎️
+ Grower ☎️
     │
     ▼
-┌──────────────────────┐   Tool-Calls   ┌──────────────────────────┐
-│  Voice-Agent         │ ─────────────▶ │  Plattform / Backend     │
+┌──────────────────────┐   Tool calls   ┌──────────────────────────┐
+│  Voice agent         │ ─────────────▶ │  Platform / backend      │
 │  (Telnyx AI Asst.)   │                │  TypeScript, CF Workers  │
 └──────────────────────┘                │  D1 · Gemini             │
                                         └────────────┬─────────────┘
-                                                     │ Connector-Interface
+                                                     │ Connector interface
                        ┌─────────────────────────────┼─────────────────────────────┐
                        ▼                             ▼                             ▼
               ┌────────────────┐           ┌──────────────────┐          ┌──────────────────┐
-              │ Open Brewery DB│           │ Mail-Outreach    │          │ Marktplätze      │
-              │ (Brauereisuche)│           │ (Resend, EN)     │          │ (LEx u. a., Mock)│
+              │ Buyer registry │           │ Email with bid   │          │ SMS to grower    │
+              │ + Open Brewery │           │ link (Resend)    │          │ (Telnyx)         │
               └────────────────┘           └──────────────────┘          └──────────────────┘
                                                      │
-                                                     ▼
-                                           ┌──────────────────┐
-                                           │ Dashboard (Demo) │
-                                           └──────────────────┘
+                       ┌─────────────────────────────┼─────────────────────────────┐
+                       ▼                             ▼                             ▼
+             ┌──────────────────┐          ┌──────────────────┐          ┌──────────────────┐
+             │ Dashboard        │          │ Bid page         │          │ Grower page      │
+             │ (team, internal) │          │ /b/:token        │          │ /p/:token        │
+             └──────────────────┘          └──────────────────┘          └──────────────────┘
 ```
 
-## Backend lokal starten
+## Run the backend locally
 
 ```sh
 cd platform
@@ -64,128 +76,96 @@ npm run dev      # cf dev
 npm test
 ```
 
-Endpoints, WhatsApp-Anbindung und Einrichtung: siehe [`platform/README.md`](platform/README.md).
+All endpoints, WhatsApp setup and secrets: [`platform/README.md`](platform/README.md).
 
-## Tech-Stack
+## Tech stack
 
-| Baustein | Technik |
+| Part | Tech |
 |---|---|
-| Telefon | Telnyx AI Assistant mit Tool-Calls ins Backend |
-| Backend | TypeScript auf Cloudflare Workers (`/platform`, `cf` CLI) |
-| KI | Gemini über Vertex AI (Gesprächsauswertung, Matching, Mails) |
-| Daten | [Open Brewery DB](https://www.openbrewerydb.org/), öffentlich und kostenlos |
-| Speicher | Cloudflare D1 (Angebote, Matches, Outreach) |
-| Mail | Resend |
-| WhatsApp | WhatsApp Cloud API (Meta), Webhook im Worker |
-| Frontend | Kleines Dashboard in React oder Angular |
+| Phone | Telnyx AI Assistant with tool calls into the backend |
+| Backend | TypeScript on Cloudflare Workers (`/platform`, `cf` CLI) |
+| AI | Gemini via Vertex AI (call analysis, matching, emails) |
+| Data | Own buyer registry + [Open Brewery DB](https://www.openbrewerydb.org/) (~1,400 German breweries, radius search) |
+| Storage | Cloudflare D1 (offers, registry, matches with bids, outbox) |
+| Email / SMS | Resend / Telnyx Messaging, dry run without key |
+| WhatsApp | WhatsApp Cloud API (Meta), webhook in the worker: grower channel for bids and acceptance |
+| Frontend | Small dashboard in React or Angular |
 
 ---
 
 ## 👥 Teams
 
-### 1. Team Agent-Telefon & Plattform
+### 1. Agent phone & platform
 
-Baut alles vom Anruf bis zur Datenbank.
+Everything from the call to the database.
 
-- Telnyx AI Assistant einrichten: Begrüßung, Fragen nach Sorte, Menge, Erntejahr, Preis, Rückrufnummer
-- Tool-Call `createOffer` ans Backend
-- Backend auf Cloudflare Workers: Endpoints, D1-Schema, Orchestrierung der Connectoren
-- Dashboard: Angebote, Matches und Outreach-Status live anzeigen
-- Rückmeldung an den Bauern (SMS oder Rückruf)
+- Telnyx AI Assistant: greeting, questions for variety, quantity, harvest year, form, price, confirm everything
+- Tool calls `createOffer` (create offer), `getBids` (read bids) and `acceptBid` (accept a bid) into the backend
+- SMS via Telnyx Messaging: clarify an SMS-capable sender (see `platform/README.md`)
+- Dashboard to watch: offers, requested buyers with reason, live bids and outbox; maintain the registry with priorities and block list
 
-**Ordner:** `/agent`, `/platform`, `/dashboard`
+**Folders:** `/agent`, `/platform`, `/dashboard`
 
-### 2. Team Connectoren
+### 2. Connectors
 
-Baut die Brücken zu anderen Plattformen, alle hinter demselben Interface (siehe unten).
+Bridges to other platforms, all behind the same interface (see below).
 
-- **Open Brewery DB:** Brauereien suchen und nach Typ und Land filtern (z. B. `micro`, `brewpub`)
-- **Matching:** Gemini wählt passende Brauereien zur Sorte aus und begründet die Wahl
-- **Mail-Outreach:** Persönliche englische Anfrage generieren und über Resend versenden (in der Demo nur an eigene Test-Adressen!)
-- **Marktplatz-Connector:** Lupulin Exchange & Co. Es gibt keine öffentliche API, daher als Mock mit sauberem Interface, gern als MCP-Server
-- Optional: weitere Kanäle (HVG, Händlerportale, LinkedIn-Outreach)
+- **Fill the registry:** 10–15 demo buyers (trader, cooperative, marketplace, breweries) with **our own test addresses**, set priorities
+- **Open Brewery DB:** done (`GET /buyers/nearby`, `POST /buyers/import`). Open: add an email to imported breweries
+- **Matching with Gemini:** rules in `platform/src/matching.ts` are done. Gemini can write the reason or refine the pick
+- **Email text with Gemini:** more personal, German for German buyers, English abroad (demo: test addresses only!)
+- **Marketplace connector:** Lupulin Exchange & co. No public API, so a mock behind a clean interface
 
-**Ordner:** `/connectors`
+**Folder:** `/connectors`
 
-### 3. Team Business Development
+### 3. Business development
 
-Sorgt dafür, dass wir gewinnen.
+Makes sure we win.
 
-- Pitch und Präsentation finalisieren (Problem → Lücke → Lösung → Demo → Business)
-- Geschäftsmodell: Provision pro Deal? Abo für Genossenschaften? Partnerschaft mit Marktplätzen?
-- Partner und Markt: HVG, Hopfenring, Verband Deutscher Hopfenpflanzer, Lupulin Exchange, Craft-Brauereien
-- Übertragbarkeit zeigen: gleiches Muster für Spargel, Bergkäse, Holz
-- Demo-Drehbuch schreiben und proben: Wer ruft an, was sieht die Jury wann?
+- Finalize pitch (problem → gap → solution → demo → business)
+- Business model: commission per deal? Subscription for cooperatives? Marketplace partnership?
+- Partners and market: HVG, Hopfenring, German hop growers' association, Lupulin Exchange, craft breweries
+- Show transferability: same pattern for asparagus, mountain cheese, timber
+- Write and rehearse the demo script: who calls, what does the jury see when?
 
-**Ordner:** `/business`
+**Folder:** `/business`
 
 ---
 
-## 🔌 Gemeinsame Schnittstellen
+## 🔌 Shared interfaces
 
-Damit alle Teams parallel arbeiten können, gelten diese Typen von Anfang an (`/shared/types.ts`):
+All teams work against the same types in [`shared/types.ts`](shared/types.ts): `HopOffer`, `Buyer` (registry), `BuyerMatch` (request incl. bid), `OutboxMessage` (SMS and email) and the `Connector` interface. If you change the types, say so out loud.
 
-```ts
-export type HopOffer = {
-  id: string;
-  farmerName: string;
-  farmerPhone: string;
-  region: "Hallertau" | "Spalt" | "Hersbruck" | "Tettnang" | "Elbe-Saale" | string;
-  variety: string;          // z. B. "Perle", "Hallertauer Tradition", "Mandarina Bavaria"
-  quantityKg: number;
-  harvestYear: number;
-  form: "Dolden" | "Pellets T90" | "Extrakt" | string;
-  priceIdeaEurPerKg?: number;
-  createdAt: string;        // ISO
-};
-
-export type BuyerMatch = {
-  offerId: string;
-  buyerName: string;
-  country: string;
-  channel: "email" | "marketplace";
-  contact?: string;
-  reason: string;           // KI-Begründung für das Matching
-  status: "matched" | "contacted" | "replied" | "declined";
-};
-
-export interface Connector {
-  name: string;
-  findBuyers(offer: HopOffer): Promise<BuyerMatch[]>;
-  publish?(offer: HopOffer): Promise<{ listingUrl?: string }>;
-  contact?(match: BuyerMatch, offer: HopOffer): Promise<BuyerMatch>;
-}
-```
-
-## 📁 Repo-Struktur
+## 📁 Repo structure
 
 ```
-/agent        Telnyx-Assistant: Prompt, Tool-Definitionen
-/platform     Backend (Cloudflare Worker, TypeScript), D1, Orchestrierung
-/dashboard    Demo-Dashboard
-/connectors   Open Brewery DB, Mail-Outreach, Marktplatz-Mocks
-/shared       Gemeinsame Typen
-/business     Pitch, Geschäftsmodell, Demo-Drehbuch
+/agent        Telnyx assistant: prompt, tool definitions
+/platform     Backend (Cloudflare Worker, TypeScript), D1, orchestration
+/dashboard    Demo dashboard
+/connectors   Open Brewery DB, email outreach, marketplace mocks
+/shared       Shared types
+/business     Pitch, business model, demo script
+/docs         Product doc and flow spec
 ```
 
-## ⏱️ Zeitplan (4 Stunden)
+## ⏱️ Timeline (4 hours)
 
-| Stunde | Agent & Plattform | Connectoren | Business Development |
+| Hour | Agent & platform | Connectors | Business development |
 |---|---|---|---|
-| 1 | Telnyx-Assistant steht, `createOffer`-Endpoint | Open Brewery DB angebunden | Pitch-Story, Geschäftsmodell |
-| 2 | D1 + Orchestrierung | Gemini-Matching | Partner & Markt recherchieren |
-| 3 | Dashboard live | Mail-Outreach + Marktplatz-Mock | Demo-Drehbuch |
-| 4 | **Gemeinsam:** Ende-zu-Ende-Test, Demo proben, Puffer | | |
+| 1 | Telnyx assistant, `createOffer` endpoint | Open Brewery DB connected | Pitch story, business model |
+| 2 | D1 + orchestration | Gemini matching | Research partners & market |
+| 3 | Dashboard live | Email outreach + marketplace mock | Demo script |
+| 4 | **Together:** end-to-end test, rehearse demo, buffer | | |
 
-## ⚠️ Spielregeln für die Demo
+## ⚠️ Demo rules
 
-- Mails gehen nur an eigene Test-Adressen, nie an echte Brauereien.
-- Marktplatz-Connectoren sind simuliert. Das sagen wir im Pitch offen.
-- Keine Secrets ins Repo, API-Keys gehören in `.env` (steht in `.gitignore`).
+- Emails go only to our own test addresses, never to real breweries.
+- Marketplace connectors are mocked. We say so openly in the pitch.
+- No secrets in the repo; API keys go into `.env` (in `.gitignore`).
 
-## Quellen
+## Sources
 
-- Verband Deutscher Hopfenpflanzer, Pressestatements Hopfenrundfahrt August 2026
-- Deutscher Hopfenwirtschaftsverband, IHGC-Marktbericht Juli 2026
-- [Lupulin Exchange & Yakima Chief Hops – Marktplatz für Europa](https://www.brewersassociation.org/member-news/lupulin-exchange-and-yakima-chief-hops-collaborate-to-launch-market-platform-in-europe/)
+- German hop growers' association (Verband Deutscher Hopfenpflanzer), press statements, hop tour August 2026
+- German Hop Industry Association (Deutscher Hopfenwirtschaftsverband), IHGC market report July 2026
+- [Lupulin Exchange & Yakima Chief Hops – marketplace for Europe](https://www.brewersassociation.org/member-news/lupulin-exchange-and-yakima-chief-hops-collaborate-to-launch-market-platform-in-europe/)
 - [Open Brewery DB](https://www.openbrewerydb.org/)

@@ -5,30 +5,71 @@ export type HopOffer = {
 	farmerName: string;
 	farmerPhone: string;
 	region: "Hallertau" | "Spalt" | "Hersbruck" | "Tettnang" | "Elbe-Saale" | string;
-	variety: string; // z. B. "Perle", "Hallertauer Tradition", "Mandarina Bavaria"
+	variety: string; // e.g. "Perle", "Hallertauer Tradition", "Mandarina Bavaria"
 	quantityKg: number;
-	harvestYear: number;
+	harvestYear: number; // a future year makes it a contract request
 	form: "Dolden" | "Pellets T90" | "Extrakt" | string;
 	priceIdeaEurPerKg?: number;
-	createdAt: string; // ISO
-	source?: OfferSource;
+	status?: "neu" | "angefragt" | "verkauft"; // set by the server
+	source?: OfferSource; // where the offer came from
 	farmerId?: string;
-	status?: "open" | "withdrawn";
+	createdAt: string; // ISO
+};
+
+// Buyer in our registry
+export type BuyerType = "haendler" | "genossenschaft" | "marktplatz" | "brauerei";
+
+export type Buyer = {
+	id: string;
+	name: string;
+	type: BuyerType;
+	email?: string; // no email, no request
+	phone?: string;
+	city?: string;
+	country: string;
+	lat?: number;
+	lon?: number;
+	priority: 1 | 2 | 3; // 1 = A buyer, asked first
+	varieties: string[]; // varieties they buy; empty = all
+	notes?: string;
+	source: "kartei" | "openbrewerydb";
+	externalId?: string; // e.g. Open Brewery DB ID
+	active: boolean; // false = block list, never asked
+	createdAt: string;
 };
 
 export type BuyerMatch = {
-	id?: number; // vergibt die Datenbank
+	id?: string;
 	offerId: string;
+	buyerId?: string;
 	buyerName: string;
+	buyerType?: BuyerType;
 	country: string;
 	channel: "email" | "marketplace";
 	contact?: string;
-	reason: string; // KI-Begründung für das Matching
-	status: "matched" | "contacted" | "replied" | "declined";
-	createdAt?: string;
-	updatedAt?: string;
+	reason: string; // why this buyer was picked (rule or AI)
+	// matched = selected, contacted = request sent, replied = bid placed, accepted = won, declined = lost
+	status: "matched" | "contacted" | "replied" | "accepted" | "declined";
+	bidEurPerKg?: number;
+	bidQuantityKg?: number;
+	bidNote?: string;
+	bidAt?: string;
 };
 
+// Every SMS, email and WhatsApp to a grower or buyer lands here, also in dry run without API key
+export type OutboxMessage = {
+	id: number;
+	offerId?: string;
+	channel: "sms" | "email" | "whatsapp";
+	to: string;
+	subject?: string;
+	body: string;
+	status: "sent" | "dry-run" | "failed";
+	error?: string;
+	createdAt: string;
+};
+
+// A grower: one per phone number, shared by call and WhatsApp
 export type WhatsAppStatus = "none" | "pending" | "opted_in" | "connected" | "stopped";
 
 export type Farmer = {
@@ -40,14 +81,15 @@ export type Farmer = {
 	createdAt: string;
 };
 
+// Everything that happens, for the dashboard and as the notification log
 export type PlatformEvent = {
 	id: number;
-	type: string; // offer_created, matches_found, match_contacted, match_replied, match_declined, offer_withdrawn, callback_requested, whatsapp_connected, ...
+	type: string; // offer_created, bid_received, offer_sold, accept_requested, callback_requested, whatsapp_connected, ...
 	farmerId?: string;
 	offerId?: string;
 	matchId?: number;
 	message?: string;
-	delivery: "none" | "whatsapp" | "dry_run" | "skipped" | "failed";
+	delivery: "none" | "whatsapp" | "sms" | "dry_run" | "skipped" | "failed";
 	createdAt: string;
 };
 

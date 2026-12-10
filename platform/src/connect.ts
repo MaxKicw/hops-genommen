@@ -63,5 +63,5 @@ export async function connectSubmit(req: Request): Promise<Response> {
 <p>Schicken Sie jetzt von ${esc(phone)} diese Nachricht per WhatsApp an uns:</p>
 <p><strong>${text}</strong></p>
 ${link ? `<p><a href="${link}">WhatsApp öffnen und Nachricht senden</a></p><p>Unsere WhatsApp-Nummer: +${number}</p>` : "<p>Die WhatsApp-Nummer der Plattform ist noch nicht eingerichtet.</p>"}
-<p>Danach bekommen Sie alle Neuigkeiten zu Ihren Angeboten per WhatsApp und können neue Angebote direkt im Chat einstellen.</p>`);
+<p>Danach bekommen Sie jedes Gebot per WhatsApp, können es direkt annehmen und neuen Hopfen im Chat melden.</p>`);
 }
