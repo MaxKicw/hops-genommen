@@ -38,8 +38,8 @@ Kein Formular, keine App, ein Anruf:
     ▼
 ┌──────────────────────┐   Tool-Calls   ┌──────────────────────────┐
 │  Voice-Agent         │ ─────────────▶ │  Plattform / Backend     │
-│  (Telnyx AI Asst.)   │                │  TypeScript, Cloud Run   │
-└──────────────────────┘                │  Firestore · Gemini      │
+│  (Telnyx AI Asst.)   │                │  TypeScript, CF Workers  │
+└──────────────────────┘                │  D1 · Gemini             │
                                         └────────────┬─────────────┘
                                                      │ Connector-Interface
                        ┌─────────────────────────────┼─────────────────────────────┐
@@ -55,15 +55,26 @@ Kein Formular, keine App, ein Anruf:
                                            └──────────────────┘
 ```
 
+## Backend lokal starten
+
+```sh
+cd platform
+npm install
+npm run dev      # cf dev
+npm test
+```
+
+Endpoints: `POST /offers` (Tool-Call `createOffer`), `GET /offers`, `GET /offers/:id/matches`.
+
 ## Tech-Stack
 
 | Baustein | Technik |
 |---|---|
 | Telefon | Telnyx AI Assistant mit Tool-Calls ins Backend |
-| Backend | TypeScript auf Cloud Run oder Firebase Functions |
+| Backend | TypeScript auf Cloudflare Workers (`/platform`, `cf` CLI) |
 | KI | Gemini über Vertex AI (Gesprächsauswertung, Matching, Mails) |
 | Daten | [Open Brewery DB](https://www.openbrewerydb.org/), öffentlich und kostenlos |
-| Speicher | Firestore (Angebote, Matches, Outreach) |
+| Speicher | Cloudflare D1 (Angebote, Matches, Outreach) |
 | Mail | Resend |
 | Frontend | Kleines Dashboard in React oder Angular |
 
@@ -77,7 +88,7 @@ Baut alles vom Anruf bis zur Datenbank.
 
 - Telnyx AI Assistant einrichten: Begrüßung, Fragen nach Sorte, Menge, Erntejahr, Preis, Rückrufnummer
 - Tool-Call `createOffer` ans Backend
-- Backend auf Cloud Run oder Firebase Functions: Endpoints, Firestore-Modell, Orchestrierung der Connectoren
+- Backend auf Cloudflare Workers: Endpoints, D1-Schema, Orchestrierung der Connectoren
 - Dashboard: Angebote, Matches und Outreach-Status live anzeigen
 - Rückmeldung an den Bauern (SMS oder Rückruf)
 
@@ -149,7 +160,7 @@ export interface Connector {
 
 ```
 /agent        Telnyx-Assistant: Prompt, Tool-Definitionen
-/platform     Backend (TypeScript), Firestore, Orchestrierung
+/platform     Backend (Cloudflare Worker, TypeScript), D1, Orchestrierung
 /dashboard    Demo-Dashboard
 /connectors   Open Brewery DB, Mail-Outreach, Marktplatz-Mocks
 /shared       Gemeinsame Typen
@@ -161,7 +172,7 @@ export interface Connector {
 | Stunde | Agent & Plattform | Connectoren | Business Development |
 |---|---|---|---|
 | 1 | Telnyx-Assistant steht, `createOffer`-Endpoint | Open Brewery DB angebunden | Pitch-Story, Geschäftsmodell |
-| 2 | Firestore + Orchestrierung | Gemini-Matching | Partner & Markt recherchieren |
+| 2 | D1 + Orchestrierung | Gemini-Matching | Partner & Markt recherchieren |
 | 3 | Dashboard live | Mail-Outreach + Marktplatz-Mock | Demo-Drehbuch |
 | 4 | **Gemeinsam:** Ende-zu-Ende-Test, Demo proben, Puffer | | |
 
