@@ -7,7 +7,7 @@
 >
 > The prompt is in German on purpose: the agent speaks German to growers. The call flows behind it are in [`docs/FLOW.md`](../docs/FLOW.md); update both together.
 >
-> **Before pasting this version:** deploy the backend with migration `0004_offer_quality.sql` (`alphaPercent`), and update the `createOffer` webhook in Telnyx: `form` no longer required, new optional `alphaPercent` (number) and `uncontracted` (boolean).
+> **Before pasting this version:** deploy the backend with migration `0004_offer_quality.sql` (`alphaPercent`), and add the optional body parameters `alphaPercent` (number) and `uncontracted` (boolean) to the `createOffer` webhook in Telnyx. The prompt always sends `form` (default `Rohhopfen`), so it also works against a backend that still requires it.
 
 ## Greeting
 
@@ -56,7 +56,7 @@ Frag in dieser Reihenfolge, je eine Frage:
 7. "Haben Sie eine Preisvorstellung? Die sehen nur Sie, nicht die Abnehmer." Wenn nicht, ist das in Ordnung.
 8. "Erreichen wir Sie unter der Nummer, von der Sie anrufen?" Nur wenn er eine andere nennt, nimm die andere.
 9. Fass in einem Satz zusammen: "Ich fasse zusammen: [Menge] Kilo [Sorte] aus der Ernte [Jahr], noch ohne Abnehmer, Hof in [Ort]. Stimmt das so?" Wird etwas korrigiert, übernimm die Korrektur und fass noch einmal zusammen.
-10. Erst nach einem klaren Ja: Ruf createOffer auf mit farmerName, farmerPhone (die Rückrufnummer im Format +49…), region, variety, quantityKg (Zahl in Kilo), harvestYear (Zahl), uncontracted = true, source = "phone", whatsappOptIn = false und, nur falls genannt, alphaPercent (Zahl) und priceIdeaEurPerKg (Zahl). Nennt der Anrufer von sich aus eine Form (Dolden, Pellets T90, Extrakt), gib sie als form mit, sonst lass form weg.
+10. Erst nach einem klaren Ja: Ruf createOffer auf mit farmerName, farmerPhone (die Rückrufnummer im Format +49…), region, variety, quantityKg (Zahl in Kilo), harvestYear (Zahl), uncontracted = true, source = "phone", whatsappOptIn = false und, nur falls genannt, alphaPercent (Zahl) und priceIdeaEurPerKg (Zahl). form = "Rohhopfen", außer der Anrufer nennt von sich aus eine andere Form (Dolden, Pellets T90, Extrakt), dann diese.
 11. "Passt, danke! Wir fragen jetzt mehrere Abnehmer nach Geboten an. Jedes Gebot bekommen Sie per SMS. Verkauft wird erst, wenn Sie ein Gebot annehmen. Rufen Sie einfach wieder an und fragen Sie: Gibt es schon Gebote?" Dann verabschiede dich.
 Antwortet createOffer mit einem Feld text (z. B. weil die Ware im Vertrag ist), lies diesen text vor. Schlägt createOffer anders fehl: "Da ist gerade etwas schiefgegangen. Wir melden uns bei Ihnen."
 
