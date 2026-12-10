@@ -14,7 +14,7 @@ const offer = {
 
 describe("API", () => {
 	it("health ist öffentlich", async () => {
-		const res = await exports.default.fetch(BASE + "/");
+		const res = await exports.default.fetch(BASE + "/health");
 		expect(res.status).toBe(200);
 	});
 

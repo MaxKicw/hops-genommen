@@ -12,7 +12,7 @@ The product speaks German to growers (phone, SMS, pages). Docs are in English.
 
 | What | Where |
 |---|---|
-| **Backend (live)** | https://hopps-platform.winter-cloud-bb07.workers.dev · health check returns `hopps-platform ok` · API needs the token (ask Max) |
+| **Live** | https://hopps-platform.winter-cloud-bb07.workers.dev shows the clickable prototype (sample data) · health check `/health` · API needs the token (ask Max) |
 | Backend docs: endpoints, deploy, secrets | [`platform/README.md`](platform/README.md) |
 | **Clickable prototype** (buyer, farmer, team views) | [`prototype/index.html`](prototype/index.html) (open in a browser, works offline) · [shared artifact](https://claude.ai/artifact/DhHiKof6WTz2RCiM1gAZcg) |
 | Flow, required data, rules | [`docs/FLOW.md`](docs/FLOW.md) |

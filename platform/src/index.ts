@@ -50,6 +50,8 @@ import { readConfig } from "./notify.ts";
 import { type Award, bidPage, confirmPage, farmerPage, newOfferPage } from "./pages.ts";
 import { normalizePhone } from "./phone.ts";
 import { parseWebhook, verifySignature } from "./whatsapp.ts";
+// Clickable prototype from the dashboard team, served on "/" (sample data only)
+import prototypeHtml from "../../prototype/index.html?raw";
 
 // Flow: call or WhatsApp → createOffer → requests go out automatically to 3–5 buyers from the registry
 // → bids come in via the email link → grower gets each bid (WhatsApp, else SMS) → grower accepts one. See docs/FLOW.md
@@ -518,7 +520,8 @@ async function route(req: Request): Promise<Response> {
 
 	// Public
 	if (M === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
-	if (pathname === "/") return new Response("hopps-platform ok");
+	if (pathname === "/" && M === "GET") return html(prototypeHtml);
+	if (pathname === "/health") return new Response("hopps-platform ok");
 	if (pathname === "/connect" && M === "GET") return connectForm();
 	if (pathname === "/connect" && M === "POST") return connectSubmit(req);
 	if (pathname === "/whatsapp/webhook" && M === "GET") return verifyWebhook(url);

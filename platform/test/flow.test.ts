@@ -32,7 +32,7 @@ const offerInput = {
 };
 
 it("responds on the health route", async () => {
-	const response = await call("/");
+	const response = await call("/health");
 	expect(response.status).toBe(200);
 });
 

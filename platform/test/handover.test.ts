@@ -296,3 +296,17 @@ describe("Web-Formular für Landwirte", () => {
 		expect(html).toContain('value="viel"');
 	});
 });
+
+describe("Startseite", () => {
+	it("zeigt den klickbaren Prototyp, ohne Token", async () => {
+		const res = await exports.default.fetch(`${BASE}/`);
+		expect(res.status).toBe(200);
+		expect(res.headers.get("content-type")).toContain("text/html");
+		expect(await res.text()).toContain("Klickbarer Prototyp");
+	});
+
+	it("hat den Health-Check unter /health", async () => {
+		const res = await exports.default.fetch(`${BASE}/health`);
+		expect(await res.text()).toBe("hopps-platform ok");
+	});
+});
