@@ -173,7 +173,7 @@ The price idea is hidden from buyers because otherwise everyone bids exactly tha
 | P1 Voice | Telnyx tools `createOffer`, `getBids`, `acceptBid`; prompt with confirmation before selling; clarify SMS sender | A call creates an offer. A second call reads bids and accepts the best after confirmation |
 | P2 Backend | Migration 0002 live, deploy, secrets, optional token | Live URL passes the flow in `platform/README.md` |
 | P3 Registry & matching | 10–15 demo buyers with own test addresses, import nearby breweries, optional Gemini reasons | "Perle, 2 t" yields 3–5 sensible buyers |
-| P4 Outreach | Resend domain and sender, sharpen email texts, marketplace mock | Email arrives at a test address |
+| P4 Outreach | Sharpen email texts, marketplace mock. Emails are never sent, only shown from the outbox | Email shows up in the outbox |
 | P5 Dashboard | Watch: offers, requests, live bids, outbox. Maintain: registry with priorities and block list, nearby breweries | Readable on a projector, updates without reload |
 | P6 BizDev | 2–3 calls with the guide, pitch, demo script | Pitch with one real quote, demo rehearsed twice |
 

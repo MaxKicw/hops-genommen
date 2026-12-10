@@ -56,7 +56,7 @@ A future harvest year automatically turns the offer into a **contract request** 
                        ▼                             ▼                             ▼
               ┌────────────────┐           ┌──────────────────┐          ┌──────────────────┐
               │ Buyer registry │           │ Email with bid   │          │ SMS to grower    │
-              │ + Open Brewery │           │ link (Resend)    │          │ (Telnyx)         │
+              │ + Open Brewery │           │ link (dry run)   │          │ (Telnyx)         │
               └────────────────┘           └──────────────────┘          └──────────────────┘
                                                      │
                        ┌─────────────────────────────┼─────────────────────────────┐
@@ -87,7 +87,7 @@ All endpoints, WhatsApp setup and secrets: [`platform/README.md`](platform/READM
 | AI | Gemini via Vertex AI (call analysis, matching, emails) |
 | Data | Own buyer registry + [Open Brewery DB](https://www.openbrewerydb.org/) (~1,400 German breweries, radius search) |
 | Storage | Cloudflare D1 (offers, registry, matches with bids, outbox) |
-| Email / SMS | Resend / Telnyx Messaging, dry run without key |
+| Email / SMS | Emails are never sent (always logged as dry run) / Telnyx Messaging, dry run without key |
 | WhatsApp | WhatsApp Cloud API (Meta), webhook in the worker: grower channel for bids and acceptance |
 | Frontend | Small dashboard in React or Angular |
 

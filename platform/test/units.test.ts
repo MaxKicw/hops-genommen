@@ -134,3 +134,13 @@ describe("WhatsApp Cloud API", () => {
 		expect(r.statuses).toEqual([{ id: "out1", status: "read", error: undefined }]);
 	});
 });
+
+describe("email", () => {
+	it("never sends an email, only logs it", async () => {
+		const { sendMail } = await import("../src/notify.ts");
+		const spy = vi.spyOn(globalThis, "fetch");
+		const status = await sendMail({ to: "real@example.com", subject: "x", body: "y" });
+		expect(status).toBe("dry-run");
+		expect(spy).not.toHaveBeenCalled();
+	});
+});

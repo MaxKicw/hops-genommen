@@ -27,7 +27,7 @@ A future `harvestYear` turns the request into a "Vertragsanfrage" in emails and 
 
 **Block list:** buyers with `active: false` are never asked (`PATCH /buyers/:id` with `{ "active": false }`).
 
-**WhatsApp, SMS and email:** without an API key everything runs as a **dry run**. Nothing is sent, but the message lands in `messages` with `status: "dry-run"` and the dashboard can show it. Good enough for the demo if the outbox is on the projector.
+**Emails are never sent, by design.** They always land in `messages` with `status: "dry-run"`; there is no key or switch to turn real sending on. **WhatsApp and SMS:** without an API key they also run as a **dry run**. Nothing is sent, but the message lands in `messages` with `status: "dry-run"` and the dashboard can show it. Good enough for the demo if the outbox is on the projector.
 
 ## Endpoints
 
@@ -175,8 +175,6 @@ Migrate live first, then deploy.
 | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `TELNYX_API_KEY` | SMS via Telnyx Messaging                                                                                                                                      |
 | `SMS_FROM`       | SMS-capable sender. **Open:** whether the borrowed Walkahead number can and may send SMS; clarify with Max. Otherwise an own number or an alphanumeric sender |
-| `RESEND_API_KEY` | Email via Resend                                                                                                                                              |
-| `MAIL_FROM`      | Sender, e.g. `Hops genommen <angebote@…>` (domain must be verified at Resend)                                                                                 |
 | `AGENT_PHONE`    | Number shown on the grower page. Default: the Telnyx number                                                                                                   |
 
 Without a key, that channel runs as a dry run.

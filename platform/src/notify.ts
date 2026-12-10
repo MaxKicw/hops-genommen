@@ -1,4 +1,4 @@
-// SMS via Telnyx, email via Resend. Without a key everything is a dry run:
+// SMS via Telnyx (without a key: dry run). Email is always a dry run, never sent.
 // the message still lands in the outbox (table messages) and shows in the dashboard.
 import { logOutbox } from "./db.ts";
 import { env } from "./env.ts";
@@ -6,8 +6,6 @@ import { env } from "./env.ts";
 export type NotifyConfig = {
 	telnyxApiKey?: string;
 	smsFrom?: string; // SMS-capable number or alphanumeric sender, e.g. "Hopfen"
-	resendApiKey?: string;
-	mailFrom?: string; // e.g. "Hops genommen <angebote@your-domain.de>"
 	agentPhone: string; // number the grower can call
 };
 
@@ -18,8 +16,6 @@ export function readConfig(): NotifyConfig {
 	return {
 		telnyxApiKey: str("TELNYX_API_KEY"),
 		smsFrom: str("SMS_FROM"),
-		resendApiKey: str("RESEND_API_KEY"),
-		mailFrom: str("MAIL_FROM"),
 		agentPhone: str("AGENT_PHONE") ?? "+49 89 41629441",
 	};
 }
@@ -70,24 +66,9 @@ export function sendSms(m: Outgoing) {
 	return deliver("sms", m, send);
 }
 
+// Emails to buyers are NEVER sent, by design: the demo must not write to real companies.
+// They only land in the outbox (messages, status "dry-run") so the dashboard can show them.
+// There is deliberately no key or switch that turns real sending on.
 export function sendMail(m: Outgoing) {
-	const { resendApiKey, mailFrom } = readConfig();
-	const send =
-		resendApiKey && mailFrom
-			? () =>
-					fetch("https://api.resend.com/emails", {
-						method: "POST",
-						headers: {
-							authorization: `Bearer ${resendApiKey}`,
-							"content-type": "application/json",
-						},
-						body: JSON.stringify({
-							from: mailFrom,
-							to: [m.to],
-							subject: m.subject ?? "",
-							text: m.body,
-						}),
-					})
-			: undefined;
-	return deliver("email", m, send);
+	return deliver("email", m, undefined);
 }
