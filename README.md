@@ -22,7 +22,8 @@ The product speaks German to growers (phone, SMS, pages). Docs are in English.
 | Phone agent in Telnyx (`hopps-hopfenmakler`) | [Telnyx portal](https://portal.telnyx.com/#/ai/assistants/edit/assistant-36eb4dae-f256-433c-bfe9-5b6822ad47c0) |
 | Call script (sharper questions, free quantity, alpha) | [Issue #5](https://github.com/MaxKicw/hops-genommen/issues/5) |
 | Price range source | [Hopfenmarktbericht Nr. 3, 9.10.2025](https://www.deutscher-hopfen.de/wp-content/uploads/2025/10/2025_10_09_Nr-03_HMB.pdf) · [Alphatabelle Freikauf 2026](https://www.deutscher-hopfen.de/wp-content/uploads/2026/10/22.10.2026-Alphatabelle-Freikauf-2026-komplett_KORREKTUR.pdf) |
-| Pitch | [`business/Der KI-Hopfenmakler.pdf`](business/Der%20KI-Hopfenmakler.pdf) |
+| **Pitch (Jan, 2 min)** | Deck [`business/pitch-deck.pdf`](business/pitch-deck.pdf) · [shared artifact](https://claude.ai/artifact/PKydmTjEeAXE8KDgNYeMtF) · script EN/DE [`business/pitch-script.md`](business/pitch-script.md) |
+| Original pitch | [`business/Der KI-Hopfenmakler.pdf`](business/Der%20KI-Hopfenmakler.pdf) |
 
 ---
 
