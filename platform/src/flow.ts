@@ -275,10 +275,11 @@ export async function placeBid(
 		],
 	});
 	// The agent calls the grower about a buyer's first bid (not about changes), only in the daytime
-	// Several bids in a row lead to one call, not one each: at most one call per offer in 15 minutes
+	// Several bids in a row lead to one call, not one each: at most one call per offer in 15 minutes.
+	// Only calls that really went out count, a dry run or a failed attempt doesn't
 	const recentCall = await db()
 		.prepare(
-			"SELECT 1 FROM messages WHERE offer_id = ? AND channel = 'call' AND created_at > ? LIMIT 1",
+			"SELECT 1 FROM messages WHERE offer_id = ? AND channel = 'call' AND status = 'sent' AND created_at > ? LIMIT 1",
 		)
 		.bind(o.id, new Date(Date.now() - 15 * 60_000).toISOString())
 		.first();
