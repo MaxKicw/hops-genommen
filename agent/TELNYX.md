@@ -7,6 +7,8 @@
 - **Transcription:** `deepgram/flux`, language German, keyterm boost: Hallertau, Perle, Herkules, Hallertauer Tradition, Mandarina Bavaria, Zentner, Dolden, Pellets, Hopfen, Spalt, Tettnang, Hersbruck
 - **Prompt (German):** asks for the name again, lets the caller spell it if needed, doesn't get stuck; 1 Zentner = 50 kg; German and English (switches when the caller speaks English); knows the caller ID via `{{telnyx_end_user_target}}`; **no WhatsApp question for the demo** (`whatsappOptIn = false`), tells the caller to call again and ask for bids. Prompt version "Deutsch/Englisch + Gebote, ohne WhatsApp"
 
+Prompt and tool definitions: [`PROMPT.md`](PROMPT.md).
+
 ## Open
 - Transcription is still `de`: for English callers set it to `multi` in the portal (Voice tab), then retest German
 - Recording off, or an announcement at the start (currently on, mp3)
