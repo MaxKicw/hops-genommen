@@ -28,7 +28,7 @@ Kein Formular, keine App, ein Anruf:
 1. **Anruf:** Der Bauer ruft an: „Ich hab noch zwei Tonnen Perle.“ Ein Voice-Agent fragt Sorte, Menge, Erntejahr und Preisvorstellung ab.
 2. **Matching:** Die KI sucht passende Käufer, also Craft-Brauereien aus der Open Brewery DB und Marktplätze.
 3. **Vermarktung:** Connectoren stellen das Angebot auf Plattformen ein und schreiben Brauereien persönlich auf Englisch an.
-4. **Rückmeldung:** Im Dashboard sieht man live, wer angeschrieben wurde und wer antwortet. Der Bauer bekommt einen Rückruf oder eine SMS.
+4. **Rückmeldung:** Im Dashboard sieht man live, wer angeschrieben wurde und wer antwortet. Der Bauer bekommt die Zusammenfassung und jede Neuigkeit per WhatsApp und kann dort auch selbst Angebote einstellen, den Status abfragen oder einen Rückruf anfordern.
 
 ## Architektur
 
@@ -64,7 +64,7 @@ npm run dev      # cf dev
 npm test
 ```
 
-Endpoints: `POST /offers` (Tool-Call `createOffer`), `GET /offers`, `GET /offers/:id/matches`.
+Endpoints, WhatsApp-Anbindung und Einrichtung: siehe [`platform/README.md`](platform/README.md).
 
 ## Tech-Stack
 
@@ -76,6 +76,7 @@ Endpoints: `POST /offers` (Tool-Call `createOffer`), `GET /offers`, `GET /offers
 | Daten | [Open Brewery DB](https://www.openbrewerydb.org/), öffentlich und kostenlos |
 | Speicher | Cloudflare D1 (Angebote, Matches, Outreach) |
 | Mail | Resend |
+| WhatsApp | WhatsApp Cloud API (Meta), Webhook im Worker |
 | Frontend | Kleines Dashboard in React oder Angular |
 
 ---
