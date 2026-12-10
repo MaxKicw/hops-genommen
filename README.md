@@ -23,7 +23,7 @@ Dazu kommt: Der Weltmarkt ist **strukturell überversorgt**. Handel und Brauer h
 
 **Der Normalfall heute:** Der Pflanzer hat einen Vorvertrag mit seinem Händler oder der Genossenschaft (HVG). Was übrig ist, bietet er per Anruf demselben Händler an und nimmt, was geboten wird. Preise gibt es nur auf Anfrage. Digitale Spotmärkte sind angekündigt (z. B. [Lupulin Exchange](https://www.brewersassociation.org/member-news/lupulin-exchange-and-yakima-chief-hops-collaborate-to-launch-market-platform-in-europe/)), aber dort muss der Pflanzer selbst Inserate pflegen.
 
-**Wir ersetzen den Händler nicht, wir holen mehrere an den Tisch.** Details, Quellen und Annahmen: [`docs/PRODUKT.md`](docs/PRODUKT.md).
+**Wir ersetzen den Händler nicht, wir holen mehrere an den Tisch.** Details, Quellen und Annahmen: [`docs/PRODUKT.md`](docs/PRODUKT.md). **Wer was baut: zuerst [`docs/ABLAUF.md`](docs/ABLAUF.md) lesen** (Ablauf, Pflichtfelder, Regeln, wer was sieht, offene Entscheidungen auf einer Seite).
 
 ## Die Lösung
 
