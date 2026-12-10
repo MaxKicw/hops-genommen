@@ -522,6 +522,26 @@ async function route(req: Request): Promise<Response> {
 	if (M === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
 	if (pathname === "/" && M === "GET") return html(prototypeHtml);
 	if (pathname === "/health") return new Response("hopps-platform ok");
+	// Browsers ask for this on every visit; not an API call, so no 401 event
+	if (pathname === "/favicon.ico") return new Response(null, { status: 204 });
+	// Open offers for the public page on "/": only what buyers see, never name, phone or price idea
+	if (pathname === "/public/offers" && M === "GET")
+		return json(
+			(await listOffers()).filter(isOpen).map((o) => ({
+				variety: o.variety,
+				region: o.region,
+				city: o.city ?? undefined,
+				quantityKg: o.quantity_kg,
+				harvestYear: o.harvest_year,
+				form: o.form,
+				alphaPercent: o.alpha_percent ?? undefined,
+				organic: o.organic === 1,
+				originSeal: o.origin_seal === 1,
+				source: o.source,
+				validUntil: o.valid_until,
+				createdAt: o.created_at,
+			})),
+		);
 	if (pathname === "/connect" && M === "GET") return connectForm();
 	if (pathname === "/connect" && M === "POST") return connectSubmit(req);
 	if (pathname === "/whatsapp/webhook" && M === "GET") return verifyWebhook(url);
@@ -659,8 +679,8 @@ async function route(req: Request): Promise<Response> {
 export default {
 	async fetch(req): Promise<Response> {
 		try {
-			// Cheap, and keeps every page right even between cron runs
-			await expireDueOffers();
+			// Cheap, and keeps every page right even between cron runs. Never blocks the request
+			await expireDueOffers().catch((e) => console.error("expire failed", e));
 			return await route(req);
 		} catch (e) {
 			if (e instanceof InputError) return json({ error: e.message }, 400);

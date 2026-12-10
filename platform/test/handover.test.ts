@@ -302,11 +302,42 @@ describe("Startseite", () => {
 		const res = await exports.default.fetch(`${BASE}/`);
 		expect(res.status).toBe(200);
 		expect(res.headers.get("content-type")).toContain("text/html");
-		expect(await res.text()).toContain("Klickbarer Prototyp");
+		expect(await res.text()).toContain("Live: echte Angebote aus Anrufen");
 	});
 
 	it("hat den Health-Check unter /health", async () => {
 		const res = await exports.default.fetch(`${BASE}/health`);
 		expect(await res.text()).toBe("hopps-platform ok");
+	});
+});
+
+describe("Öffentliche Angebotsliste für die Startseite", () => {
+	it("zeigt offene Angebote ohne Name, Telefon und Preisidee, ohne Token", async () => {
+		const offer = await newOffer({ priceIdeaEurPerKg: 9.99 });
+		const res = await exports.default.fetch(`${BASE}/public/offers`);
+		expect(res.status).toBe(200);
+		const raw = await res.text();
+		expect(raw).not.toContain("Huber");
+		expect(raw).not.toContain(offer.farmerPhone.slice(-6));
+		expect(raw).not.toContain("9.99");
+		expect(raw).not.toContain(path(offer.farmerUrl).split("/")[2]!); // no grower token
+		const list = JSON.parse(raw) as { variety: string; city?: string }[];
+		expect(list.some((o) => o.variety === "Perle" && o.city === "Wolnzach")).toBe(true);
+	});
+
+	it("lässt zurückgezogene Angebote weg", async () => {
+		const offer = await newOffer({ variety: "Saphir" });
+		await form(`${path(offer.farmerUrl)}/withdraw`, {});
+		const list = (await (await exports.default.fetch(`${BASE}/public/offers`)).json()) as {
+			variety: string;
+		}[];
+		expect(list.some((o) => o.variety === "Saphir")).toBe(false);
+	});
+
+	it("enthält keine Beispieldaten mehr im Prototyp", async () => {
+		const html = await (await exports.default.fetch(`${BASE}/`)).text();
+		for (const fake of ["Sonnenhang", "Hopfenkontor", "Josef Huber", "Brandl"])
+			expect(html.includes(`'${fake}`) || html.includes(`n:'${fake}`)).toBe(false);
+		expect(html).toContain("/public/offers");
 	});
 });
