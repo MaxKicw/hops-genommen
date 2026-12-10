@@ -8,7 +8,10 @@ Backend of Hops genommen: a Cloudflare Worker (TypeScript) with a D1 database. I
 - **Worker:** `hopps-platform`
 - **Database:** D1 `hopps-db`, ID `5bfc2217-d068-4435-9655-ee7dde3e1317`
 - **Tables:** `offers`, `buyers` (registry), `matches` (request incl. bid), `messages` (outbox: SMS, email, WhatsApp), `farmers`, `events` (timeline), `wa_messages`, `wa_sessions`. See `migrations/`.
-- ⚠️ **Migrations `0003_bids_and_buyers.sql` and `0004_offer_quality.sql` are not applied live yet.** Migrate live first, then deploy (see below).
+- **Migrations:** `0001`–`0005` applied live (2026-12-10).
+- **Cron:** daily 03:00 UTC, closes offers past `valid_until`.
+- **Deployed:** 2026-12-10 from branch `feat/dashboard-handover` (issue #5 call script + dashboard handover).
+- **Pages:** bid page for buyers `/b/:token` (link in the request email), grower page `/p/:token` (link in the SMS/WhatsApp), web form `/p/:token/new`. Tokens are secret, see Security below.
 
 ## Flow
 
@@ -42,16 +45,19 @@ All JSON endpoints send CORS headers, so the dashboard can live on another domai
 | Method   | Path                                       | Purpose                                                                                                                                                                                                    | Caller                |
 | -------- | ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------- |
 | GET      | `/`                                        | Health check, answers `hopps-platform ok`                                                                                                                                                                  | –                     |
-| POST     | `/offers`                                  | Create offer, request buyers automatically, confirmation to grower. Optional `source` (`phone`/`whatsapp`/`api`) and `whatsappOptIn`. Response includes `farmerUrl`, `contacted`, `skipped`                | Agent (`createOffer`) |
+| POST     | `/offers`                                  | Create offer, request buyers automatically, confirmation to grower. Optional `source` (`phone`/`whatsapp`/`web`/`api`), `whatsappOptIn`, `city`, `form` (default `Rohhopfen`), `alphaPercent`, `organic`, `originSeal`, `validDays` (default 14), `uncontracted` (`false` → `422`, no offer). Response includes `farmerUrl`, `contacted`, `skipped`                | Agent (`createOffer`) |
 | GET      | `/offers`                                  | All offers, newest first                                                                                                                                                                                   | Dashboard             |
 | GET      | `/offers/:id`                              | Offer, matches with bids, outbox, events, grower page link                                                                                                                                                 | Dashboard             |
 | GET      | `/offers/:id/matches`                      | Matches only                                                                                                                                                                                               | Dashboard             |
 | POST     | `/offers/:id/request-bids`                 | Request again, e.g. after adding buyers. Only new buyers are asked. Response: `contacted`, `skipped`                                                                                                       | Dashboard             |
-| POST     | `/tools/get-bids`                          | `{ "farmerPhone": "…" }` → `{ text }` to read out; per offer `farmerName`, `sold`, `bestMatchId`                                                                                                           | Agent (`getBids`)     |
+| POST     | `/offers/:id/extend` · `/withdraw` · `/relist` | +14 days · withdraw (no more bids) · expired/withdrawn back to open for 14 days. Response `{ text, offer }`, `409` if the status doesn't allow it | Dashboard |
+| POST     | `/tools/get-bids`                          | `{ "farmerPhone": "…" }` → `{ text }` to read out; per offer `farmerName`, `city`, `status`, `sold`, `bestMatchId`                                                                                                           | Agent (`getBids`)     |
 | POST     | `/tools/accept-bid`                        | `{ "farmerPhone": "…", "matchId": "…" }` → acceptance. Grower's number only. Response `{ text }`                                                                                                           | Agent (`acceptBid`)   |
 | GET/POST | `/b/:token`                                | Bid page for the buyer (HTML form, or JSON with `accept: application/json`)                                                                                                                                | Buyer                 |
 | GET      | `/p/:token`                                | Grower page: offer and all bids, mobile, with accept button                                                                                                                                                | Grower                |
 | GET/POST | `/p/:token/accept`                         | Confirmation page (`?m=<matchId>`), then acceptance via form (`matchId`)                                                                                                                                   | Grower                |
+| POST     | `/p/:token/extend` · `/withdraw` · `/relist` | Same as the dashboard actions, as buttons on the grower page | Grower |
+| GET/POST | `/p/:token/new`                            | Web form: post another offer, name/region/town from the profile, `source = web` | Grower |
 | GET      | `/buyers`                                  | Registry, by priority                                                                                                                                                                                      | Dashboard             |
 | POST     | `/buyers`                                  | Create buyer: `name`, `type` (`haendler`, `genossenschaft`, `marktplatz`, `brauerei`), optional `email`, `phone`, `city`, `country`, `lat`, `lon`, `priority` (1–3), `varieties` (list), `notes`, `active` | Dashboard             |
 | PATCH    | `/buyers/:id`                              | Change fields, e.g. priority or add an email                                                                                                                                                               | Dashboard             |
@@ -189,9 +195,9 @@ Without a key, that channel runs as a dry run.
 
 ## What's still missing (your tasks)
 
-1. **Apply migrations 0003 and 0004 live**, then deploy.
+1. ~~Apply migrations live, then deploy~~ done 2026-12-10.
 2. **Fill the registry:** 10–15 demo buyers with **our own test addresses** via `POST /buyers`. Find nearby breweries via `GET /buyers/nearby` and import with `POST /buyers/import`. Open Brewery DB has no emails, add them via `PATCH`.
-3. **Telnyx tools** (header `Authorization: Bearer <API_TOKEN>`): `createOffer` → `POST /offers`, `getBids` → `POST /tools/get-bids`, `acceptBid` → `POST /tools/accept-bid` as webhook tools. Prompt: when the caller asks for bids, call `getBids` with the caller ID and read `text`. To accept the best, the agent **asks explicitly** ("Wollen Sie wirklich an … zu … verkaufen?") and only then calls `acceptBid` with `bestMatchId`. Details in `agent/TELNYX.md`.
+3. **Telnyx update (open):** the three webhook tools exist. Still to do: paste the current prompt from [`agent/PROMPT.md`](../agent/PROMPT.md) into the assistant, save as new version, set as Main, and add the optional body parameters `city`, `organic`, `originSeal`, `validDays` to `createOffer` (`alphaPercent` and `uncontracted` are already there). Details in [`agent/TELNYX.md`](../agent/TELNYX.md).
 4. **Dashboard:** watch and maintain only, no approval. `GET /offers`, then `GET /offers/:id` (matches, bids, outbox). Plus a registry page with priority and block list, "nearby breweries" and optionally "request again" (`POST /offers/:id/request-bids`).
 5. **Gemini (optional):** more personal reasons and email texts. The rules in `src/matching.ts` stay the fallback.
 6. **WhatsApp live:** Meta setup above (Max).

@@ -8,6 +8,22 @@
 
 The product speaks German to growers (phone, SMS, pages). Docs are in English.
 
+## 🔗 Links
+
+| What | Where |
+|---|---|
+| **Backend (live)** | https://hopps-platform.winter-cloud-bb07.workers.dev · health check returns `hopps-platform ok` · API needs the token (ask Max) |
+| Backend docs: endpoints, deploy, secrets | [`platform/README.md`](platform/README.md) |
+| **Clickable prototype** (buyer, farmer, team views) | [`prototype/index.html`](prototype/index.html) (open in a browser, works offline) · [shared artifact](https://claude.ai/artifact/DhHiKof6WTz2RCiM1gAZcg) |
+| Flow, required data, rules | [`docs/FLOW.md`](docs/FLOW.md) |
+| Product decisions and research | [`docs/PRODUCT.md`](docs/PRODUCT.md) |
+| Handover from the prototype review (validity, 5 % commission, web form, price range) | [`docs/HANDOVER-agent-backend.md`](docs/HANDOVER-agent-backend.md) |
+| **Phone agent prompt and tools** | [`agent/PROMPT.md`](agent/PROMPT.md) · setup notes [`agent/TELNYX.md`](agent/TELNYX.md) |
+| Phone agent in Telnyx (`hopps-hopfenmakler`) | [Telnyx portal](https://portal.telnyx.com/#/ai/assistants/edit/assistant-36eb4dae-f256-433c-bfe9-5b6822ad47c0) |
+| Call script (sharper questions, free quantity, alpha) | [Issue #5](https://github.com/MaxKicw/hops-genommen/issues/5) |
+| Price range source | [Hopfenmarktbericht Nr. 3, 9.10.2025](https://www.deutscher-hopfen.de/wp-content/uploads/2025/10/2025_10_09_Nr-03_HMB.pdf) · [Alphatabelle Freikauf 2026](https://www.deutscher-hopfen.de/wp-content/uploads/2026/10/22.10.2026-Alphatabelle-Freikauf-2026-komplett_KORREKTUR.pdf) |
+| Pitch | [`business/Der KI-Hopfenmakler.pdf`](business/Der%20KI-Hopfenmakler.pdf) |
+
 ---
 
 ## The problem
@@ -143,6 +159,7 @@ All teams work against the same types in [`shared/types.ts`](shared/types.ts): `
 ```
 /agent        Telnyx assistant: prompt (PROMPT.md), setup notes
 /platform     Backend (Cloudflare Worker, TypeScript), D1, orchestration
+/prototype    Clickable prototype (one HTML file, sample data)
 /dashboard    Demo dashboard
 /connectors   Open Brewery DB, email outreach, marketplace mocks
 /shared       Shared types
