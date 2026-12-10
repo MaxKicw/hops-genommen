@@ -1,94 +1,495 @@
 import { env } from "cloudflare:workers";
-import type { HopOffer } from "../../shared/types.ts";
+import type { Buyer, BuyerType, HopOffer } from "../../shared/types.ts";
+import { breweriesNear, breweryAsBuyer, breweryById } from "./brewerydb.ts";
+import {
+	type BuyerRow,
+	type MatchRow,
+	type MessageRow,
+	type OfferRow,
+	normalizePhone,
+	toBuyer,
+	toMatch,
+	toMessage,
+	toOffer,
+} from "./db.ts";
+import { isContractRequest, rankBuyers, regionCoords, typeLabel } from "./matching.ts";
+import { readConfig, sendMail, sendSms } from "./notify.ts";
+import { bidPage, eur, farmerPage } from "./pages.ts";
 
-const json = (data: unknown, status = 200) => Response.json(data, { status });
+// Ablauf: Anruf → createOffer → SMS an den Pflanzer + Vorschläge aus der Kartei
+// → Makler gibt frei → Mails mit Gebotslink → Gebot → SMS an den Pflanzer → Pflanzer-Ansicht
 
-type OfferRow = {
-	id: string;
-	farmer_name: string;
-	farmer_phone: string;
-	region: string;
-	variety: string;
-	quantity_kg: number;
-	harvest_year: number;
-	form: string;
-	price_idea_eur_per_kg: number | null;
-	created_at: string;
+const CORS = {
+	"access-control-allow-origin": "*",
+	"access-control-allow-methods": "GET, POST, PATCH, OPTIONS",
+	"access-control-allow-headers": "content-type, authorization",
 };
 
-const toOffer = (r: OfferRow): HopOffer => ({
-	id: r.id,
-	farmerName: r.farmer_name,
-	farmerPhone: r.farmer_phone,
-	region: r.region,
-	variety: r.variety,
-	quantityKg: r.quantity_kg,
-	harvestYear: r.harvest_year,
-	form: r.form,
-	priceIdeaEurPerKg: r.price_idea_eur_per_kg ?? undefined,
-	createdAt: r.created_at,
-});
+const json = (data: unknown, status = 200) => Response.json(data, { status, headers: CORS });
+const html = (body: string, status = 200) =>
+	new Response(body, { status, headers: { "content-type": "text/html; charset=utf-8" } });
 
-// Tool-Call `createOffer` vom Telnyx-Assistant (und später WhatsApp)
-async function createOffer(req: Request): Promise<Response> {
-	const b = (await req.json().catch(() => null)) as Partial<HopOffer> | null;
-	const missing = (["farmerName", "farmerPhone", "region", "variety", "quantityKg", "harvestYear", "form"] as const).filter(
-		(k) => b?.[k] === undefined || b?.[k] === "",
+const db = () => env.DB;
+const cfg = () => readConfig(env);
+const now = () => new Date().toISOString();
+const BUYER_TYPES: BuyerType[] = ["haendler", "genossenschaft", "marktplatz", "brauerei"];
+
+async function readBody(req: Request): Promise<Record<string, unknown> | null> {
+	const type = req.headers.get("content-type") ?? "";
+	if (type.includes("application/x-www-form-urlencoded") || type.includes("multipart/form-data")) {
+		const form = await req.formData().catch(() => null);
+		return form ? Object.fromEntries(form.entries()) : null;
+	}
+	const body = (await req.json().catch(() => null)) as unknown;
+	return body && typeof body === "object" ? (body as Record<string, unknown>) : null;
+}
+
+// Werte aus Formularen und JSON sicher in Text umwandeln
+const text = (v: unknown): string =>
+	typeof v === "string" ? v : typeof v === "number" || typeof v === "boolean" ? String(v) : "";
+
+const toNumber = (v: unknown) => {
+	if (v === undefined || v === null || v === "") return undefined;
+	const n = Number(text(v).replace(",", "."));
+	return Number.isFinite(n) ? n : NaN;
+};
+
+// ---------- Daten laden ----------
+
+const getOffer = async (id: string) =>
+	db().prepare("SELECT * FROM offers WHERE id = ?").bind(id).first<OfferRow>();
+
+const getMatches = async (offerId: string) =>
+	(
+		await db()
+			.prepare("SELECT * FROM matches WHERE offer_id = ? ORDER BY id")
+			.bind(offerId)
+			.all<MatchRow>()
+	).results;
+
+const getBuyers = async () =>
+	(await db().prepare("SELECT * FROM buyers ORDER BY priority, name").all<BuyerRow>()).results.map(
+		toBuyer,
 	);
+
+const farmerUrl = (origin: string, o: OfferRow) => `${origin}/p/${o.farmer_token}`;
+
+const offerLine = (o: HopOffer) =>
+	`${o.quantityKg.toLocaleString("de-DE")} kg ${o.variety}, Ernte ${o.harvestYear}, ${o.form}`;
+
+// ---------- Angebot anlegen (Tool-Call createOffer vom Telnyx-Assistant) ----------
+
+async function createOffer(req: Request, origin: string): Promise<Response> {
+	const b = await readBody(req);
+	const required = [
+		"farmerName",
+		"farmerPhone",
+		"region",
+		"variety",
+		"quantityKg",
+		"harvestYear",
+		"form",
+	] as const;
+	const missing = required.filter((k) => b?.[k] === undefined || b?.[k] === "");
 	if (!b || missing.length) return json({ error: "missing fields", missing }, 400);
 
-	const offer: HopOffer = {
+	const quantityKg = toNumber(b.quantityKg);
+	const harvestYear = toNumber(b.harvestYear);
+	const priceIdea = toNumber(b.priceIdeaEurPerKg);
+	const invalid = [
+		!(quantityKg! > 0) && "quantityKg",
+		!(Number.isInteger(harvestYear) && harvestYear! >= 2000 && harvestYear! <= 2100) &&
+			"harvestYear",
+		priceIdea !== undefined && !(priceIdea > 0) && "priceIdeaEurPerKg",
+	].filter(Boolean);
+	if (invalid.length) return json({ error: "invalid fields", invalid }, 400);
+
+	const row: OfferRow = {
 		id: crypto.randomUUID(),
-		farmerName: String(b.farmerName),
-		farmerPhone: String(b.farmerPhone),
-		region: String(b.region),
-		variety: String(b.variety),
-		quantityKg: Number(b.quantityKg),
-		harvestYear: Number(b.harvestYear),
-		form: String(b.form),
-		priceIdeaEurPerKg: b.priceIdeaEurPerKg === undefined ? undefined : Number(b.priceIdeaEurPerKg),
-		createdAt: new Date().toISOString(),
+		farmer_name: text(b.farmerName),
+		farmer_phone: normalizePhone(text(b.farmerPhone)),
+		region: text(b.region),
+		variety: text(b.variety),
+		quantity_kg: quantityKg!,
+		harvest_year: harvestYear!,
+		form: text(b.form),
+		price_idea_eur_per_kg: priceIdea ?? null,
+		status: "neu",
+		farmer_token: crypto.randomUUID(),
+		created_at: now(),
 	};
 
-	await env.DB.prepare(
-		`INSERT INTO offers (id, farmer_name, farmer_phone, region, variety, quantity_kg, harvest_year, form, price_idea_eur_per_kg, created_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-	)
-		.bind(
-			offer.id,
-			offer.farmerName,
-			offer.farmerPhone,
-			offer.region,
-			offer.variety,
-			offer.quantityKg,
-			offer.harvestYear,
-			offer.form,
-			offer.priceIdeaEurPerKg ?? null,
-			offer.createdAt,
+	await db()
+		.prepare(
+			`INSERT INTO offers (id, farmer_name, farmer_phone, region, variety, quantity_kg, harvest_year, form, price_idea_eur_per_kg, status, farmer_token, created_at)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		)
+		.bind(...Object.values(row))
 		.run();
 
-	return json(offer, 201);
+	const offer = toOffer(row);
+	const proposed = await proposeBuyers(offer);
+
+	await sendSms(db(), cfg(), {
+		offerId: offer.id,
+		to: offer.farmerPhone,
+		body: `Hops genommen: Danke, ${offer.farmerName}! Wir haben ${offerLine(offer)}. Wir fragen jetzt Abnehmer an und schicken Ihnen jedes Gebot per SMS. Alle Gebote: ${farmerUrl(origin, row)}`,
+	});
+
+	return json({ ...offer, farmerUrl: farmerUrl(origin, row), proposedBuyers: proposed }, 201);
 }
+
+// ---------- Abnehmer vorschlagen (aus der Kartei, nach Priorität) ----------
+
+async function proposeBuyers(offer: HopOffer): Promise<number> {
+	const existing = await getMatches(offer.id);
+	const alreadyAsked = new Set(
+		existing.filter((m) => m.status !== "matched").map((m) => m.buyer_id),
+	);
+	await db()
+		.prepare("DELETE FROM matches WHERE offer_id = ? AND status = 'matched'")
+		.bind(offer.id)
+		.run();
+
+	const candidates = (await getBuyers()).filter((b) => !alreadyAsked.has(b.id));
+	const ranked = rankBuyers(offer, candidates);
+	if (!ranked.length) return 0;
+
+	await db().batch(
+		ranked.map(({ buyer, reason }) =>
+			db()
+				.prepare(
+					`INSERT INTO matches (offer_id, buyer_id, buyer_name, buyer_type, country, channel, contact, reason, status, token)
+					 VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'matched', ?)`,
+				)
+				.bind(
+					offer.id,
+					buyer.id,
+					buyer.name,
+					buyer.type,
+					buyer.country,
+					buyer.type === "marktplatz" ? "marketplace" : "email",
+					buyer.email ?? null,
+					reason,
+					crypto.randomUUID(),
+				),
+		),
+	);
+	return ranked.length;
+}
+
+// ---------- Freigabe durch den Makler: Mails mit Gebotslink ----------
+
+async function release(offerRow: OfferRow, origin: string): Promise<Response> {
+	const offer = toOffer(offerRow);
+	const proposed = (await getMatches(offer.id)).filter((m) => m.status === "matched");
+	const sendable = proposed.filter((m) => m.contact);
+	const skipped = proposed
+		.filter((m) => !m.contact)
+		.map((m) => ({ buyerName: m.buyer_name, reason: "keine E-Mail in der Kartei" }));
+	const contract = isContractRequest(offer);
+
+	for (const m of sendable) {
+		const en = m.country !== "Germany";
+		const link = `${origin}/b/${m.token}`;
+		const subject = en
+			? `${contract ? "Forward contract" : "Offer"}: ${offer.quantityKg} kg ${offer.variety} (${offer.region}, crop ${offer.harvestYear})`
+			: `${contract ? "Vertragsanfrage" : "Angebot"}: ${offerLine(offer)} aus der ${offer.region}`;
+		const body = en
+			? `Hello ${m.buyer_name},\n\na grower from ${offer.region}, Germany, offers ${offer.quantityKg} kg ${offer.variety} (crop ${offer.harvestYear}, ${offer.form}).\nWe are collecting bids. You can name your price here, no login needed:\n${link}\n\nBest regards\nHops genommen`
+			: `Guten Tag ${m.buyer_name},\n\nein Pflanzer aus der ${offer.region} bietet ${offerLine(offer)} an${contract ? " und sucht dafür einen Abnahmevertrag" : ""}.\nWir holen dazu Gebote ein. Ihr Gebot geben Sie hier ab, ohne Anmeldung:\n${link}\n\nViele Grüße\nHops genommen`;
+		await sendMail(db(), cfg(), { offerId: offer.id, to: m.contact!, subject, body });
+		await db().prepare("UPDATE matches SET status = 'contacted' WHERE id = ?").bind(m.id).run();
+	}
+
+	if (sendable.length) {
+		await db().prepare("UPDATE offers SET status = 'angefragt' WHERE id = ?").bind(offer.id).run();
+		await sendSms(db(), cfg(), {
+			offerId: offer.id,
+			to: offer.farmerPhone,
+			body: `Hops genommen: Wir haben ${sendable.length} Abnehmer für Ihre ${offer.variety} angefragt. Sie bekommen jedes Gebot per SMS. Übersicht: ${farmerUrl(origin, offerRow)}`,
+		});
+	}
+	return json({ contacted: sendable.length, skipped });
+}
+
+// ---------- Gebotsseite für Abnehmer ----------
+
+async function bid(req: Request, token: string, origin: string): Promise<Response> {
+	const m = await db()
+		.prepare("SELECT * FROM matches WHERE token = ?")
+		.bind(token)
+		.first<MatchRow>();
+	const o = m && (await getOffer(m.offer_id));
+	if (!m || !o) return html("<h1>Link ungültig</h1>", 404);
+	const lang = m.country === "Germany" ? "de" : "en";
+
+	if (req.method === "GET") return html(bidPage(toOffer(o), toMatch(m), lang));
+
+	const b = await readBody(req);
+	const price = toNumber(b?.bidEurPerKg);
+	const qty = toNumber(b?.bidQuantityKg) ?? o.quantity_kg;
+	const wantsJson = (req.headers.get("accept") ?? "").includes("application/json");
+	if (!(price! > 0 && price! < 1000) || !(qty > 0)) {
+		const msg =
+			lang === "de" ? "Bitte einen gültigen Preis eingeben." : "Please enter a valid price.";
+		return wantsJson
+			? json({ error: msg }, 400)
+			: html(bidPage(toOffer(o), toMatch(m), lang, msg), 400);
+	}
+	const note =
+		typeof b?.bidNote === "string" && b.bidNote.trim() ? b.bidNote.trim().slice(0, 500) : null;
+
+	await db()
+		.prepare(
+			"UPDATE matches SET status = 'replied', bid_eur_per_kg = ?, bid_quantity_kg = ?, bid_note = ?, bid_at = ? WHERE id = ?",
+		)
+		.bind(price, qty, note, now(), m.id)
+		.run();
+
+	await sendSms(db(), cfg(), {
+		offerId: o.id,
+		to: o.farmer_phone,
+		body: `Hops genommen: Neues Gebot für Ihre ${o.variety}: ${eur(price!)} für ${qty.toLocaleString("de-DE")} kg von ${m.buyer_name} (${typeLabel(m.buyer_type ?? undefined)}). Alle Gebote: ${farmerUrl(origin, o)}`,
+	});
+
+	const updated = {
+		...m,
+		status: "replied" as const,
+		bid_eur_per_kg: price!,
+		bid_quantity_kg: qty,
+		bid_note: note,
+	};
+	if (wantsJson) return json(toMatch(updated));
+	const thanks =
+		lang === "de"
+			? "Danke! Ihr Gebot ist beim Pflanzer angekommen."
+			: "Thank you! Your bid has been sent to the grower.";
+	return html(bidPage(toOffer(o), toMatch(updated), lang, thanks));
+}
+
+// ---------- Tool-Call getBids: der Pflanzer ruft an und fragt nach seinen Geboten ----------
+
+async function getBidsForPhone(req: Request): Promise<Response> {
+	const b = await readBody(req);
+	if (!b?.farmerPhone) return json({ error: "missing fields", missing: ["farmerPhone"] }, 400);
+	const phone = normalizePhone(text(b.farmerPhone));
+	const offers = (
+		await db()
+			.prepare("SELECT * FROM offers WHERE farmer_phone = ? ORDER BY created_at DESC LIMIT 3")
+			.bind(phone)
+			.all<OfferRow>()
+	).results;
+	if (!offers.length)
+		return json({ text: "Unter dieser Nummer haben wir noch kein Angebot.", offers: [] });
+
+	const result = [];
+	for (const o of offers) {
+		const bids = (await getMatches(o.id))
+			.filter((m) => m.bid_eur_per_kg !== null)
+			.sort((a, b) => b.bid_eur_per_kg! - a.bid_eur_per_kg!);
+		const best = bids[0];
+		const text = best
+			? `Für ${offerLine(toOffer(o))} gibt es ${bids.length} ${bids.length === 1 ? "Gebot" : "Gebote"}. Das beste: ${best.bid_eur_per_kg!.toLocaleString("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} Euro pro Kilo von ${best.buyer_name}.`
+			: `Für ${offerLine(toOffer(o))} gibt es noch kein Gebot.`;
+		result.push({ offerId: o.id, text, bids: bids.map(toMatch) });
+	}
+	return json({ text: result.map((r) => r.text).join(" "), offers: result });
+}
+
+// ---------- Kundenkartei ----------
+
+function buyerFields(b: Record<string, unknown>, partial: boolean) {
+	const out: Record<string, unknown> = {};
+	const errors: string[] = [];
+	const str = (k: string, col = k) => {
+		if (b[k] === undefined) return;
+		out[col] = b[k] === null || b[k] === "" ? null : text(b[k]);
+	};
+	str("name");
+	str("email");
+	str("phone");
+	str("city");
+	str("country");
+	str("notes");
+	if (b.type !== undefined) {
+		if (BUYER_TYPES.includes(b.type as BuyerType)) out.type = b.type;
+		else errors.push("type");
+	}
+	if (b.priority !== undefined) {
+		const p = Number(b.priority);
+		if ([1, 2, 3].includes(p)) out.priority = p;
+		else errors.push("priority");
+	}
+	for (const k of ["lat", "lon"])
+		if (b[k] !== undefined) out[k] = b[k] === null ? null : Number(b[k]);
+	if (b.varieties !== undefined)
+		out.varieties = Array.isArray(b.varieties) ? b.varieties.join(",") : text(b.varieties);
+	if (b.active !== undefined) out.active = b.active ? 1 : 0;
+	if (!partial) for (const k of ["name", "type"]) if (!out[k]) errors.push(k);
+	return { out, errors };
+}
+
+async function insertBuyer(fields: Record<string, unknown>): Promise<Buyer> {
+	const row = { id: crypto.randomUUID(), country: "Germany", created_at: now(), ...fields };
+	const cols = Object.keys(row);
+	await db()
+		.prepare(`INSERT INTO buyers (${cols.join(", ")}) VALUES (${cols.map(() => "?").join(", ")})`)
+		.bind(...Object.values(row).map((v) => v ?? null))
+		.run();
+	return toBuyer(
+		(await db().prepare("SELECT * FROM buyers WHERE id = ?").bind(row.id).first<BuyerRow>())!,
+	);
+}
+
+async function buyersRoute(req: Request, url: URL, parts: string[]): Promise<Response> {
+	// GET /buyers
+	if (parts.length === 1 && req.method === "GET") return json(await getBuyers());
+
+	// POST /buyers
+	if (parts.length === 1 && req.method === "POST") {
+		const b = await readBody(req);
+		if (!b) return json({ error: "invalid body" }, 400);
+		const { out, errors } = buyerFields(b, false);
+		if (errors.length) return json({ error: "invalid fields", invalid: errors }, 400);
+		return json(await insertBuyer({ source: "kartei", ...out }), 201);
+	}
+
+	// GET /buyers/nearby?region=Hallertau&limit=20 – Brauereien im Umkreis aus der Open Brewery DB
+	if (parts[1] === "nearby" && req.method === "GET") {
+		const region = url.searchParams.get("region") ?? "Hallertau";
+		const limit = Math.min(Number(url.searchParams.get("limit") ?? 20) || 20, 40);
+		const inKartei = new Set((await getBuyers()).map((b) => b.externalId).filter(Boolean));
+		const list = await breweriesNear(regionCoords(region), limit);
+		return json(list.map((b) => ({ ...b, inKartei: inKartei.has(b.openBreweryId) })));
+	}
+
+	// POST /buyers/import { openBreweryId } – Brauerei in die Kartei übernehmen
+	if (parts[1] === "import" && req.method === "POST") {
+		const b = await readBody(req);
+		const id = b?.openBreweryId ? text(b.openBreweryId) : "";
+		if (!id) return json({ error: "missing fields", missing: ["openBreweryId"] }, 400);
+		const existing = await db()
+			.prepare("SELECT * FROM buyers WHERE external_id = ?")
+			.bind(id)
+			.first<BuyerRow>();
+		if (existing) return json(toBuyer(existing));
+		const brewery = await breweryById(id);
+		if (!brewery) return json({ error: "brewery not found" }, 404);
+		const { varieties, active, externalId, ...rest } = breweryAsBuyer(brewery);
+		return json(
+			await insertBuyer({
+				...rest,
+				external_id: externalId,
+				varieties: varieties.join(","),
+				active: active ? 1 : 0,
+			}),
+			201,
+		);
+	}
+
+	// PATCH /buyers/:id – Priorität, E-Mail, Sorten usw. ändern
+	if (parts.length === 2 && req.method === "PATCH") {
+		const b = await readBody(req);
+		if (!b) return json({ error: "invalid body" }, 400);
+		const { out, errors } = buyerFields(b, true);
+		if (errors.length) return json({ error: "invalid fields", invalid: errors }, 400);
+		const cols = Object.keys(out);
+		if (cols.length) {
+			await db()
+				.prepare(`UPDATE buyers SET ${cols.map((c) => `${c} = ?`).join(", ")} WHERE id = ?`)
+				.bind(...Object.values(out), parts[1])
+				.run();
+		}
+		const row = await db()
+			.prepare("SELECT * FROM buyers WHERE id = ?")
+			.bind(parts[1])
+			.first<BuyerRow>();
+		return row ? json(toBuyer(row)) : json({ error: "not found" }, 404);
+	}
+
+	return json({ error: "not found" }, 404);
+}
+
+// ---------- Router ----------
 
 export default {
 	async fetch(req): Promise<Response> {
-		const { pathname } = new URL(req.url);
+		const url = new URL(req.url);
+		const { pathname, origin } = url;
+		const parts = pathname.split("/").filter(Boolean);
+		const M = req.method;
 
-		if (req.method === "POST" && pathname === "/offers") return createOffer(req);
-
-		if (req.method === "GET" && pathname === "/offers") {
-			const { results } = await env.DB.prepare("SELECT * FROM offers ORDER BY created_at DESC").all<OfferRow>();
-			return json(results.map(toOffer));
-		}
-
-		const m = pathname.match(/^\/offers\/([^/]+)\/matches$/);
-		if (req.method === "GET" && m) {
-			const { results } = await env.DB.prepare("SELECT * FROM matches WHERE offer_id = ?").bind(m[1]).all();
-			return json(results);
-		}
-
+		if (M === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
 		if (pathname === "/") return new Response("hopps-platform ok");
+
+		try {
+			// Angebote
+			if (pathname === "/offers" && M === "POST") return await createOffer(req, origin);
+			if (pathname === "/offers" && M === "GET") {
+				const { results } = await db()
+					.prepare("SELECT * FROM offers ORDER BY created_at DESC")
+					.all<OfferRow>();
+				return json(results.map(toOffer));
+			}
+			if (parts[0] === "offers" && parts[1]) {
+				const o = await getOffer(parts[1]);
+				if (!o) return json({ error: "not found" }, 404);
+				const action = parts[2];
+				if (!action && M === "GET") {
+					const messages = (
+						await db()
+							.prepare("SELECT * FROM messages WHERE offer_id = ? ORDER BY id")
+							.bind(o.id)
+							.all<MessageRow>()
+					).results;
+					return json({
+						offer: toOffer(o),
+						farmerUrl: farmerUrl(origin, o),
+						matches: (await getMatches(o.id)).map(toMatch),
+						messages: messages.map(toMessage),
+					});
+				}
+				if (action === "matches" && M === "GET") return json((await getMatches(o.id)).map(toMatch));
+				if (action === "match" && M === "POST")
+					return json({ proposed: await proposeBuyers(toOffer(o)) });
+				if (action === "release" && M === "POST") return await release(o, origin);
+			}
+
+			// Voice-Agent: Gebote vorlesen
+			if (pathname === "/tools/get-bids" && M === "POST") return await getBidsForPhone(req);
+
+			// Gebotsseite (Abnehmer) und Pflanzer-Ansicht
+			if (parts[0] === "b" && parts[1] && (M === "GET" || M === "POST"))
+				return await bid(req, parts[1], origin);
+			if (parts[0] === "p" && parts[1] && M === "GET") {
+				const o = await db()
+					.prepare("SELECT * FROM offers WHERE farmer_token = ?")
+					.bind(parts[1])
+					.first<OfferRow>();
+				if (!o) return html("<h1>Link ungültig</h1>", 404);
+				return html(
+					farmerPage(toOffer(o), (await getMatches(o.id)).map(toMatch), cfg().agentPhone),
+				);
+			}
+
+			// Kundenkartei
+			if (parts[0] === "buyers") return await buyersRoute(req, url, parts);
+
+			// Postausgang (SMS und Mails) fürs Dashboard
+			if (pathname === "/messages" && M === "GET") {
+				const offerId = url.searchParams.get("offerId");
+				const stmt = offerId
+					? db()
+							.prepare("SELECT * FROM messages WHERE offer_id = ? ORDER BY id DESC LIMIT 200")
+							.bind(offerId)
+					: db().prepare("SELECT * FROM messages ORDER BY id DESC LIMIT 200");
+				return json((await stmt.all<MessageRow>()).results.map(toMessage));
+			}
+		} catch (e) {
+			return json({ error: "server error", detail: String(e) }, 500);
+		}
+
 		return json({ error: "not found" }, 404);
 	},
 } satisfies ExportedHandler;
