@@ -12,7 +12,7 @@ export type OfferRow = {
 	harvest_year: number;
 	form: string;
 	price_idea_eur_per_kg: number | null;
-	status: "neu" | "angefragt";
+	status: "neu" | "angefragt" | "verkauft";
 	farmer_token: string | null;
 	created_at: string;
 };

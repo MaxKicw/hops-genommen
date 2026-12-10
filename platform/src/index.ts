@@ -14,10 +14,10 @@ import {
 } from "./db.ts";
 import { isContractRequest, rankBuyers, regionCoords, typeLabel } from "./matching.ts";
 import { readConfig, sendMail, sendSms } from "./notify.ts";
-import { bidPage, eur, farmerPage } from "./pages.ts";
+import { bidPage, confirmPage, eur, farmerPage } from "./pages.ts";
 
-// Ablauf: Anruf → createOffer → SMS an den Pflanzer + Vorschläge aus der Kartei
-// → Makler gibt frei → Mails mit Gebotslink → Gebot → SMS an den Pflanzer → Pflanzer-Ansicht
+// Ablauf: Anruf → createOffer → Anfragen gehen automatisch an 3–5 Abnehmer aus der Kartei → SMS an den Pflanzer
+// → Gebote kommen über den Link aus der Mail → SMS je Gebot → Pflanzer nimmt eins an (Zuschlag) → Mails an alle Bieter
 
 const CORS = {
 	"access-control-allow-origin": "*",
@@ -127,16 +127,28 @@ async function createOffer(req: Request, origin: string): Promise<Response> {
 		.bind(...Object.values(row))
 		.run();
 
+	// Anfragen gehen sofort raus, ohne Freigabe. Freigegeben wird erst der Verkauf (Zuschlag).
 	const offer = toOffer(row);
-	const proposed = await proposeBuyers(offer);
+	const { contacted, skipped } = await requestBids(row, origin);
 
 	await sendSms(db(), cfg(), {
 		offerId: offer.id,
 		to: offer.farmerPhone,
-		body: `Hops genommen: Danke, ${offer.farmerName}! Wir haben ${offerLine(offer)}. Wir fragen jetzt Abnehmer an und schicken Ihnen jedes Gebot per SMS. Alle Gebote: ${farmerUrl(origin, row)}`,
+		body: contacted
+			? `Hops genommen: Danke, ${offer.farmerName}! Wir haben ${offerLine(offer)}. ${contacted} Abnehmer sind angefragt, jedes Gebot kommt per SMS. Verkauft wird erst, wenn Sie ein Gebot annehmen. Alle Gebote: ${farmerUrl(origin, row)}`
+			: `Hops genommen: Danke, ${offer.farmerName}! Wir haben ${offerLine(offer)}. Wir suchen passende Abnehmer und melden uns per SMS. Alle Infos: ${farmerUrl(origin, row)}`,
 	});
 
-	return json({ ...offer, farmerUrl: farmerUrl(origin, row), proposedBuyers: proposed }, 201);
+	return json(
+		{
+			...offer,
+			status: contacted ? "angefragt" : offer.status,
+			farmerUrl: farmerUrl(origin, row),
+			contacted,
+			skipped,
+		},
+		201,
+	);
 }
 
 // ---------- Abnehmer vorschlagen (aus der Kartei, nach Priorität) ----------
@@ -178,10 +190,12 @@ async function proposeBuyers(offer: HopOffer): Promise<number> {
 	return ranked.length;
 }
 
-// ---------- Freigabe durch den Makler: Mails mit Gebotslink ----------
+// ---------- Gebote einholen: automatisch nach dem Anruf, oder erneut nach Änderung der Kartei ----------
 
-async function release(offerRow: OfferRow, origin: string): Promise<Response> {
+async function requestBids(offerRow: OfferRow, origin: string) {
 	const offer = toOffer(offerRow);
+	if (offer.status === "verkauft") return { contacted: 0, skipped: [] };
+	await proposeBuyers(offer);
 	const proposed = (await getMatches(offer.id)).filter((m) => m.status === "matched");
 	const sendable = proposed.filter((m) => m.contact);
 	const skipped = proposed
@@ -204,13 +218,82 @@ async function release(offerRow: OfferRow, origin: string): Promise<Response> {
 
 	if (sendable.length) {
 		await db().prepare("UPDATE offers SET status = 'angefragt' WHERE id = ?").bind(offer.id).run();
-		await sendSms(db(), cfg(), {
-			offerId: offer.id,
-			to: offer.farmerPhone,
-			body: `Hops genommen: Wir haben ${sendable.length} Abnehmer für Ihre ${offer.variety} angefragt. Sie bekommen jedes Gebot per SMS. Übersicht: ${farmerUrl(origin, offerRow)}`,
+	}
+	return { contacted: sendable.length, skipped };
+}
+
+// ---------- Zuschlag: der Pflanzer nimmt ein Gebot an. Das ist die einzige Freigabe ----------
+
+type AcceptResult = { ok: true; text: string } | { ok: false; status: number; text: string };
+
+async function acceptBid(o: OfferRow, matchId: string, origin: string): Promise<AcceptResult> {
+	if (o.status === "verkauft")
+		return { ok: false, status: 409, text: "Dieses Angebot ist bereits verkauft." };
+	const matches = await getMatches(o.id);
+	const win = matches.find((m) => String(m.id) === matchId);
+	if (!win || win.status !== "replied" || win.bid_eur_per_kg === null)
+		return { ok: false, status: 404, text: "Dieses Gebot gibt es nicht." };
+
+	const losers = matches.filter((m) => m.id !== win.id && m.status === "replied");
+	const buyer = win.buyer_id
+		? await db().prepare("SELECT * FROM buyers WHERE id = ?").bind(win.buyer_id).first<BuyerRow>()
+		: null;
+
+	await db().batch([
+		db().prepare("UPDATE offers SET status = 'verkauft' WHERE id = ?").bind(o.id),
+		db().prepare("UPDATE matches SET status = 'accepted' WHERE id = ?").bind(win.id),
+		db()
+			.prepare(
+				"UPDATE matches SET status = 'declined' WHERE offer_id = ? AND id != ? AND status IN ('replied', 'contacted', 'matched')",
+			)
+			.bind(o.id, win.id),
+	]);
+
+	const offer = toOffer(o);
+	const price = eur(win.bid_eur_per_kg);
+	const qty = (win.bid_quantity_kg ?? o.quantity_kg).toLocaleString("de-DE");
+
+	// Gewinner: bekommt jetzt die Kontaktdaten des Pflanzers für die Abwicklung
+	if (win.contact) {
+		const en = win.country !== "Germany";
+		await sendMail(db(), cfg(), {
+			offerId: o.id,
+			to: win.contact,
+			subject: en
+				? `Accepted: ${qty} kg ${o.variety} at ${eur(win.bid_eur_per_kg, "en")}`
+				: `Zuschlag: ${qty} kg ${o.variety} zu ${price}`,
+			body: en
+				? `Hello ${win.buyer_name},\n\nthe grower has accepted your bid: ${qty} kg ${o.variety} (crop ${o.harvest_year}, ${o.form}) at ${eur(win.bid_eur_per_kg, "en")}.\nPlease contact the grower to arrange the details:\n${o.farmer_name}, ${o.farmer_phone}\n\nBest regards\nHops genommen`
+				: `Guten Tag ${win.buyer_name},\n\nder Pflanzer hat Ihr Gebot angenommen: ${qty} kg ${o.variety}, Ernte ${o.harvest_year}, ${o.form}, zu ${price}.\nBitte melden Sie sich zur Abwicklung direkt beim Pflanzer:\n${o.farmer_name}, ${o.farmer_phone}\n\nViele Grüße\nHops genommen`,
 		});
 	}
-	return json({ contacted: sendable.length, skipped });
+
+	// Alle anderen Bieter: freundliche Absage
+	for (const m of losers.filter((m) => m.contact)) {
+		const en = m.country !== "Germany";
+		await sendMail(db(), cfg(), {
+			offerId: o.id,
+			to: m.contact!,
+			subject: en
+				? `Sold: ${o.variety} from ${o.region}`
+				: `Vergeben: ${o.variety} aus der ${o.region}`,
+			body: en
+				? `Hello ${m.buyer_name},\n\nthank you for your bid. The grower has accepted another offer this time.\n\nBest regards\nHops genommen`
+				: `Guten Tag ${m.buyer_name},\n\ndanke für Ihr Gebot. Der Pflanzer hat sich diesmal für ein anderes Angebot entschieden.\n\nViele Grüße\nHops genommen`,
+		});
+	}
+
+	const contact = [buyer?.phone, win.contact].filter(Boolean).join(", ");
+	await sendSms(db(), cfg(), {
+		offerId: o.id,
+		to: o.farmer_phone,
+		body: `Hops genommen: Verkauft! ${qty} kg ${o.variety} an ${win.buyer_name} zu ${price}. ${win.buyer_name} meldet sich zur Abwicklung bei Ihnen${contact ? ` (Kontakt: ${contact})` : ""}. Übersicht: ${farmerUrl(origin, o)}`,
+	});
+
+	return {
+		ok: true,
+		text: `Verkauft: ${offerLine(offer)} an ${win.buyer_name} zu ${price}. ${win.buyer_name} meldet sich zur Abwicklung.`,
+	};
 }
 
 // ---------- Gebotsseite für Abnehmer ----------
@@ -223,13 +306,29 @@ async function bid(req: Request, token: string, origin: string): Promise<Respons
 	const o = m && (await getOffer(m.offer_id));
 	if (!m || !o) return html("<h1>Link ungültig</h1>", 404);
 	const lang = m.country === "Germany" ? "de" : "en";
+	const wantsJson = (req.headers.get("accept") ?? "").includes("application/json");
+
+	// Nach dem Zuschlag sind keine Gebote mehr möglich
+	if (o.status === "verkauft" || m.status === "declined") {
+		const closed =
+			m.status === "accepted"
+				? lang === "de"
+					? "Ihr Gebot hat den Zuschlag bekommen. Die Kontaktdaten des Pflanzers haben Sie per Mail."
+					: "Your bid was accepted. You received the grower's contact details by email."
+				: lang === "de"
+					? "Dieses Angebot ist bereits vergeben."
+					: "This offer has already been sold.";
+		if (req.method === "GET") return html(bidPage(toOffer(o), toMatch(m), lang, closed, true));
+		return wantsJson
+			? json({ error: closed }, 409)
+			: html(bidPage(toOffer(o), toMatch(m), lang, closed, true), 409);
+	}
 
 	if (req.method === "GET") return html(bidPage(toOffer(o), toMatch(m), lang));
 
 	const b = await readBody(req);
 	const price = toNumber(b?.bidEurPerKg);
 	const qty = toNumber(b?.bidQuantityKg) ?? o.quantity_kg;
-	const wantsJson = (req.headers.get("accept") ?? "").includes("application/json");
 	if (!(price! > 0 && price! < 1000) || !(qty > 0)) {
 		const msg =
 			lang === "de" ? "Bitte einen gültigen Preis eingeben." : "Please enter a valid price.";
@@ -283,18 +382,49 @@ async function getBidsForPhone(req: Request): Promise<Response> {
 	if (!offers.length)
 		return json({ text: "Unter dieser Nummer haben wir noch kein Angebot.", offers: [] });
 
+	const spoken = (n: number) =>
+		n.toLocaleString("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 	const result = [];
 	for (const o of offers) {
-		const bids = (await getMatches(o.id))
-			.filter((m) => m.bid_eur_per_kg !== null)
+		const matches = await getMatches(o.id);
+		const bids = matches
+			.filter((m) => m.bid_eur_per_kg !== null && m.status !== "declined")
 			.sort((a, b) => b.bid_eur_per_kg! - a.bid_eur_per_kg!);
 		const best = bids[0];
-		const text = best
-			? `Für ${offerLine(toOffer(o))} gibt es ${bids.length} ${bids.length === 1 ? "Gebot" : "Gebote"}. Das beste: ${best.bid_eur_per_kg!.toLocaleString("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} Euro pro Kilo von ${best.buyer_name}.`
-			: `Für ${offerLine(toOffer(o))} gibt es noch kein Gebot.`;
-		result.push({ offerId: o.id, text, bids: bids.map(toMatch) });
+		const sold = matches.find((m) => m.status === "accepted");
+		const text = sold
+			? `${offerLine(toOffer(o))} ist verkauft an ${sold.buyer_name} zu ${spoken(sold.bid_eur_per_kg!)} Euro pro Kilo.`
+			: best
+				? `Für ${offerLine(toOffer(o))} gibt es ${bids.length} ${bids.length === 1 ? "Gebot" : "Gebote"}. Das beste: ${spoken(best.bid_eur_per_kg!)} Euro pro Kilo von ${best.buyer_name}.`
+				: `Für ${offerLine(toOffer(o))} gibt es noch kein Gebot.`;
+		result.push({
+			offerId: o.id,
+			text,
+			sold: Boolean(sold),
+			// Für den Tool-Call acceptBid: die ID des besten Gebots
+			bestMatchId: !sold && best ? String(best.id) : undefined,
+			bids: bids.map(toMatch),
+		});
 	}
 	return json({ text: result.map((r) => r.text).join(" "), offers: result });
+}
+
+// ---------- Tool-Call acceptBid: der Pflanzer nimmt am Telefon ein Gebot an ----------
+
+async function acceptBidByPhone(req: Request, origin: string): Promise<Response> {
+	const b = await readBody(req);
+	const missing = ["farmerPhone", "matchId"].filter((k) => !b?.[k]);
+	if (!b || missing.length) return json({ error: "missing fields", missing }, 400);
+	const m = await db()
+		.prepare("SELECT * FROM matches WHERE id = ?")
+		.bind(Number(text(b.matchId)))
+		.first<MatchRow>();
+	const o = m && (await getOffer(m.offer_id));
+	// Nur der Pflanzer selbst (gleiche Nummer) darf sein Gebot annehmen
+	if (!m || !o || o.farmer_phone !== normalizePhone(text(b.farmerPhone)))
+		return json({ text: "Dieses Gebot habe ich unter Ihrer Nummer nicht gefunden." }, 404);
+	const r = await acceptBid(o, String(m.id), origin);
+	return json({ text: r.text }, r.ok ? 200 : r.status);
 }
 
 // ---------- Kundenkartei ----------
@@ -451,26 +581,53 @@ export default {
 					});
 				}
 				if (action === "matches" && M === "GET") return json((await getMatches(o.id)).map(toMatch));
-				if (action === "match" && M === "POST")
-					return json({ proposed: await proposeBuyers(toOffer(o)) });
-				if (action === "release" && M === "POST") return await release(o, origin);
+				// Erneut Gebote einholen, z. B. nachdem die Kartei ergänzt wurde. Niemand wird doppelt angefragt
+				if (action === "request-bids" && M === "POST") return json(await requestBids(o, origin));
 			}
 
-			// Voice-Agent: Gebote vorlesen
+			// Voice-Agent: Gebote vorlesen und annehmen
 			if (pathname === "/tools/get-bids" && M === "POST") return await getBidsForPhone(req);
+			if (pathname === "/tools/accept-bid" && M === "POST")
+				return await acceptBidByPhone(req, origin);
 
-			// Gebotsseite (Abnehmer) und Pflanzer-Ansicht
+			// Gebotsseite (Abnehmer)
 			if (parts[0] === "b" && parts[1] && (M === "GET" || M === "POST"))
 				return await bid(req, parts[1], origin);
-			if (parts[0] === "p" && parts[1] && M === "GET") {
+
+			// Pflanzer-Ansicht: /p/:token, Zuschlag über /p/:token/accept
+			if (parts[0] === "p" && parts[1]) {
 				const o = await db()
 					.prepare("SELECT * FROM offers WHERE farmer_token = ?")
 					.bind(parts[1])
 					.first<OfferRow>();
 				if (!o) return html("<h1>Link ungültig</h1>", 404);
-				return html(
-					farmerPage(toOffer(o), (await getMatches(o.id)).map(toMatch), cfg().agentPhone),
-				);
+				const matches = (await getMatches(o.id)).map(toMatch);
+
+				if (!parts[2] && M === "GET")
+					return html(farmerPage(toOffer(o), matches, cfg().agentPhone, parts[1]));
+
+				if (parts[2] === "accept" && M === "GET") {
+					const m = matches.find((x) => x.id === url.searchParams.get("m"));
+					if (!m || m.status !== "replied" || o.status === "verkauft")
+						return html(farmerPage(toOffer(o), matches, cfg().agentPhone, parts[1]), 404);
+					return html(confirmPage(toOffer(o), m, parts[1]));
+				}
+
+				if (parts[2] === "accept" && M === "POST") {
+					const b = await readBody(req);
+					const r = await acceptBid(o, text(b?.matchId), origin);
+					const fresh = (await getOffer(o.id))!;
+					return html(
+						farmerPage(
+							toOffer(fresh),
+							(await getMatches(o.id)).map(toMatch),
+							cfg().agentPhone,
+							parts[1],
+							r.text,
+						),
+						r.ok ? 200 : r.status,
+					);
+				}
 			}
 
 			// Kundenkartei

@@ -29,6 +29,7 @@ dl{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;margin:0}dt{color:#5
 label{display:block;margin:12px 0 4px;font-weight:600}input,textarea{width:100%;box-sizing:border-box;font:inherit;padding:10px;border:1px solid #b9c4b2;border-radius:8px}
 button{margin-top:16px;width:100%;padding:14px;font:inherit;font-weight:700;color:#fff;background:#3d7a2a;border:0;border-radius:10px}
 .bid{display:flex;justify-content:space-between;gap:12px;align-items:baseline}.price{font-size:22px;font-weight:700}.best{border:2px solid #3d7a2a}
+.btn{display:block;text-align:center;margin-top:12px;padding:12px;border-radius:10px;background:#3d7a2a;color:#fff;font-weight:700;text-decoration:none}
 .tag{display:inline-block;background:#e4eedc;border-radius:6px;padding:1px 8px;font-size:15px}
 </style></head><body>${body}</body></html>`;
 
@@ -48,7 +49,13 @@ ${showPriceIdea && o.priceIdeaEurPerKg !== undefined ? `<dt>${t.p}</dt><dd>${eur
 </dl>`;
 }
 
-export function bidPage(o: HopOffer, m: BuyerMatch, lang: "de" | "en", flash?: string) {
+export function bidPage(
+	o: HopOffer,
+	m: BuyerMatch,
+	lang: "de" | "en",
+	flash?: string,
+	closed = false,
+) {
 	const t =
 		lang === "de"
 			? {
@@ -78,25 +85,37 @@ export function bidPage(o: HopOffer, m: BuyerMatch, lang: "de" | "en", flash?: s
 		`<h1>${t.title}</h1><p class="muted">${t.intro}</p>
 ${flash ? `<div class="card best">${esc(flash)}</div>` : ""}
 <div class="card">${offerFacts(o, lang)}</div>${current}
-<form method="post" class="card">
+${
+	closed
+		? ""
+		: `<form method="post" class="card">
 <label for="p">${t.price}</label><input id="p" name="bidEurPerKg" inputmode="decimal" required placeholder="3,10">
 <label for="q">${t.qty}</label><input id="q" name="bidQuantityKg" inputmode="numeric" value="${esc(m.bidQuantityKg ?? o.quantityKg)}">
 <label for="n">${t.note}</label><textarea id="n" name="bidNote" rows="2">${esc(m.bidNote ?? "")}</textarea>
-<button>${t.send}</button></form>`,
+<button>${t.send}</button></form>`
+}`,
 		lang,
 	);
 }
 
-export function farmerPage(o: HopOffer, matches: BuyerMatch[], agentPhone: string) {
+export function farmerPage(
+	o: HopOffer,
+	matches: BuyerMatch[],
+	agentPhone: string,
+	token: string,
+	flash?: string,
+) {
+	const sold = matches.find((m) => m.status === "accepted");
 	const bids = matches
-		.filter((m) => m.bidEurPerKg !== undefined)
+		.filter((m) => m.bidEurPerKg !== undefined && (sold ? m === sold : m.status === "replied"))
 		.sort((a, b) => (b.bidEurPerKg ?? 0) - (a.bidEurPerKg ?? 0));
 	const asked = matches.filter((m) => m.status !== "matched").length;
 
-	const status =
-		o.status === "neu"
-			? "Wir prüfen Ihr Angebot und fragen gleich passende Abnehmer an."
-			: `${asked} Abnehmer angefragt, ${bids.length} ${bids.length === 1 ? "Gebot" : "Gebote"} bisher.`;
+	const status = sold
+		? `Verkauft an ${sold.buyerName} zu ${eur(sold.bidEurPerKg!)}. ${sold.buyerName} meldet sich zur Abwicklung bei Ihnen.`
+		: o.status === "neu"
+			? "Wir suchen passende Abnehmer und melden uns per SMS."
+			: `${asked} Abnehmer angefragt, ${bids.length} ${bids.length === 1 ? "Gebot" : "Gebote"} bisher. Verkauft wird erst, wenn Sie ein Gebot annehmen.`;
 
 	const list = bids.length
 		? bids
@@ -105,9 +124,10 @@ export function farmerPage(o: HopOffer, matches: BuyerMatch[], agentPhone: strin
 						m,
 						i,
 					) => `<div class="card${i === 0 ? " best" : ""}"><div class="bid"><span class="price">${eur(m.bidEurPerKg!)}</span>
-<span class="tag">${i === 0 ? "Bestes Gebot" : typeLabel(m.buyerType)}</span></div>
+<span class="tag">${sold ? "Verkauft" : i === 0 ? "Bestes Gebot" : typeLabel(m.buyerType)}</span></div>
 <div>${esc(m.buyerName)} · ${typeLabel(m.buyerType)}</div>
-<div class="muted">${kg(m.bidQuantityKg ?? o.quantityKg, "de")}${m.bidNote ? ` · ${esc(m.bidNote)}` : ""}</div></div>`,
+<div class="muted">${kg(m.bidQuantityKg ?? o.quantityKg, "de")}${m.bidNote ? ` · ${esc(m.bidNote)}` : ""}</div>
+${sold ? "" : `<a class="btn" href="/p/${esc(token)}/accept?m=${esc(m.id)}">Dieses Gebot annehmen</a>`}</div>`,
 				)
 				.join("")
 		: `<div class="card muted">Noch keine Gebote. Sie bekommen eine SMS, sobald eines da ist.</div>`;
@@ -115,8 +135,25 @@ export function farmerPage(o: HopOffer, matches: BuyerMatch[], agentPhone: strin
 	return page(
 		"Ihre Gebote",
 		`<h1>Ihr Hopfen, Ihre Gebote</h1><p class="muted">${esc(status)}</p>
+${flash ? `<div class="card best">${esc(flash)}</div>` : ""}
 <div class="card">${offerFacts(o, "de", true)}</div>${list}
-<p class="muted">Gebot annehmen oder Fragen? Rufen Sie uns an: <a href="tel:${esc(agentPhone.replace(/\s/g, ""))}">${esc(agentPhone)}</a></p>`,
+<p class="muted">Fragen? Rufen Sie uns an: <a href="tel:${esc(agentPhone.replace(/\s/g, ""))}">${esc(agentPhone)}</a></p>`,
+		"de",
+	);
+}
+
+// Zwischenschritt, damit niemand aus Versehen verkauft
+export function confirmPage(o: HopOffer, m: BuyerMatch, token: string) {
+	const qty = kg(m.bidQuantityKg ?? o.quantityKg, "de");
+	return page(
+		"Gebot annehmen",
+		`<h1>Wirklich verkaufen?</h1>
+<div class="card best"><div class="bid"><span class="price">${eur(m.bidEurPerKg!)}</span><span class="tag">${typeLabel(m.buyerType)}</span></div>
+<div>${esc(m.buyerName)}</div><div class="muted">${qty} ${esc(o.variety)}, Ernte ${esc(o.harvestYear)}</div></div>
+<p>Mit dem Klick nehmen Sie dieses Gebot verbindlich an. ${esc(m.buyerName)} bekommt Ihren Namen und Ihre Telefonnummer und meldet sich zur Abwicklung. Alle anderen Bieter bekommen eine Absage.</p>
+<form method="post" action="/p/${esc(token)}/accept"><input type="hidden" name="matchId" value="${esc(m.id)}">
+<button>Ja, verkaufen</button></form>
+<p><a href="/p/${esc(token)}">Zurück zu allen Geboten</a></p>`,
 		"de",
 	);
 }

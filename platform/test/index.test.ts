@@ -110,11 +110,11 @@ describe("Kundenkartei", () => {
 	});
 });
 
-describe("Ablauf: Anruf → Anfrage → Gebot → SMS", () => {
-	let offer: HopOffer & { farmerUrl: string; proposedBuyers: number };
+describe("Ablauf: Anruf → automatische Anfrage → Gebote → Zuschlag", () => {
+	let offer: HopOffer & { farmerUrl: string; contacted: number; skipped: { buyerName: string }[] };
 
 	beforeAll(async () => {
-		// Kartei: A-Kunde mit Perle, B-Kunde für alle Sorten, Brauerei ohne Mail, inaktiver und unpassender Abnehmer
+		// Kartei: A-Kunde mit Perle, B-Kunden für alle Sorten, Brauerei ohne Mail, unpassender und gesperrter Abnehmer
 		await post("/buyers", {
 			name: "Genossenschaft Test",
 			type: "genossenschaft",
@@ -130,6 +130,12 @@ describe("Ablauf: Anruf → Anfrage → Gebot → SMS", () => {
 			lat: 48.7,
 			lon: 11.8,
 		});
+		await post("/buyers", {
+			name: "Händler Zwei",
+			type: "haendler",
+			email: "z@test.local",
+			priority: 2,
+		});
 		await post("/buyers", { name: "Brauerei ohne Mail", type: "brauerei", priority: 3 });
 		await post("/buyers", {
 			name: "Nur Tettnanger",
@@ -139,9 +145,9 @@ describe("Ablauf: Anruf → Anfrage → Gebot → SMS", () => {
 			varieties: ["Tettnanger"],
 		});
 		await post("/buyers", {
-			name: "Inaktiv",
+			name: "Gesperrt",
 			type: "haendler",
-			email: "i@test.local",
+			email: "x@test.local",
 			priority: 1,
 			active: false,
 		});
@@ -157,71 +163,65 @@ describe("Ablauf: Anruf → Anfrage → Gebot → SMS", () => {
 			messages: OutboxMessage[];
 			offer: HopOffer;
 		};
+	const bidLinks = async () =>
+		(await details()).messages
+			.filter((m) => m.channel === "email" && m.body.includes("/b/"))
+			.map((m) => m.body.match(/https:\/\/hopps\.test(\/b\/[\w-]+)/)![1]!);
+	const placeBid = (link: string, body: string) =>
+		call(link, {
+			method: "POST",
+			headers: { "content-type": "application/x-www-form-urlencoded" },
+			body,
+		});
+	const farmerPath = () => new URL(offer.farmerUrl).pathname;
 
-	it("normalisiert die Nummer und schickt eine Bestätigungs-SMS mit Link", async () => {
+	it("fragt direkt nach dem Anruf automatisch an, ohne Freigabe", async () => {
 		expect(offer.farmerPhone).toBe("+491701234567");
-		expect(offer.status).toBe("neu");
-		const { messages } = await details();
-		expect(messages[0]).toMatchObject({ channel: "sms", to: "+491701234567", status: "dry-run" });
-		expect(messages[0]!.body).toContain(offer.farmerUrl);
-	});
+		expect(offer.status).toBe("angefragt");
+		expect(offer.contacted).toBe(4); // inkl. "Test-Händler" aus dem Kartei-Test
+		expect(offer.skipped.map((s) => s.buyerName)).toEqual(["Brauerei ohne Mail"]);
 
-	it("schlägt passende Abnehmer nach Priorität vor", async () => {
-		const { matches } = await details();
+		const { matches, messages } = await details();
 		const names = matches.map((m) => m.buyerName);
 		expect(names[0]).toBe("Genossenschaft Test");
 		expect(names).not.toContain("Nur Tettnanger");
-		expect(names).not.toContain("Inaktiv");
+		expect(names).not.toContain("Gesperrt");
 		expect(matches[0]!.reason).toContain("A-Kunde");
-		expect(matches.every((m) => m.status === "matched")).toBe(true);
+		expect(messages.filter((m) => m.channel === "email")).toHaveLength(4);
 	});
 
-	it("schreibt nach der Freigabe nur Abnehmer mit E-Mail an", async () => {
-		const res = (await (await call(`/offers/${offer.id}/release`, { method: "POST" })).json()) as {
-			contacted: number;
-			skipped: { buyerName: string }[];
-		};
-		expect(res.contacted).toBeGreaterThanOrEqual(2);
-		expect(res.skipped.map((s) => s.buyerName)).toContain("Brauerei ohne Mail");
-
-		const { messages, offer: o } = await details();
-		expect(o.status).toBe("angefragt");
-		expect(messages.filter((m) => m.channel === "email")).toHaveLength(res.contacted);
-		expect(messages.at(-1)).toMatchObject({ channel: "sms" });
+	it("schickt dem Pflanzer eine Bestätigung mit Link", async () => {
+		const sms = (await details()).messages.filter((m) => m.channel === "sms");
+		expect(sms).toHaveLength(1);
+		expect(sms[0]).toMatchObject({ to: "+491701234567", status: "dry-run" });
+		expect(sms[0]!.body).toContain("4 Abnehmer sind angefragt");
+		expect(sms[0]!.body).toContain(offer.farmerUrl);
 	});
 
-	it("nimmt ein Gebot über die Gebotsseite an und benachrichtigt den Pflanzer", async () => {
-		const mail = (await details()).messages.find((m) => m.channel === "email")!;
-		const link = mail.body.match(/https:\/\/hopps\.test(\/b\/[\w-]+)/)![1]!;
-
-		const page = await call(link);
+	it("sammelt Gebote ein und benachrichtigt den Pflanzer bei jedem", async () => {
+		const [l1, l2] = await bidLinks();
+		const page = await call(l1!);
 		expect(page.status).toBe(200);
 		const pageHtml = await page.text();
 		expect(pageHtml).toContain("Perle");
 		expect(pageHtml).not.toContain("1701234567"); // Telefonnummer des Pflanzers bleibt privat
 		expect(pageHtml).not.toContain("Preisidee"); // kein Anker für die Gebote
 
-		const res = await call(link, {
-			method: "POST",
-			headers: { "content-type": "application/x-www-form-urlencoded" },
-			body: "bidEurPerKg=3%2C10&bidQuantityKg=2000&bidNote=Abholung+KW+2",
-		});
+		const res = await placeBid(l1!, "bidEurPerKg=3%2C10&bidQuantityKg=2000&bidNote=Abholung+KW+2");
 		expect(res.status).toBe(200);
 		expect(await res.text()).toContain("Danke");
+		expect((await placeBid(l2!, "bidEurPerKg=3%2C40")).status).toBe(200);
 
 		const { matches, messages } = await details();
-		expect(matches.find((m) => m.status === "replied")).toMatchObject({
-			bidEurPerKg: 3.1,
-			bidQuantityKg: 2000,
-		});
-		expect(messages.at(-1)!.body).toContain("Neues Gebot");
-		expect(messages.at(-1)!.body).toContain("3,10");
+		expect(matches.filter((m) => m.status === "replied")).toHaveLength(2);
+		const sms = messages.filter((m) => m.channel === "sms");
+		expect(sms.at(-1)!.body).toContain("Neues Gebot");
+		expect(sms.at(-1)!.body).toContain("3,40");
 	});
 
 	it("lehnt ungültige Gebote ab", async () => {
-		const mail = (await details()).messages.find((m) => m.channel === "email")!;
-		const link = mail.body.match(/https:\/\/hopps\.test(\/b\/[\w-]+)/)![1]!;
-		const res = await call(link, {
+		const [link] = await bidLinks();
+		const res = await call(link!, {
 			method: "POST",
 			headers: { "content-type": "application/json", accept: "application/json" },
 			body: JSON.stringify({ bidEurPerKg: "viel" }),
@@ -229,27 +229,121 @@ describe("Ablauf: Anruf → Anfrage → Gebot → SMS", () => {
 		expect(res.status).toBe(400);
 	});
 
-	it("zeigt dem Pflanzer seine Gebote auf der Handy-Seite", async () => {
-		const res = await call(new URL(offer.farmerUrl).pathname);
+	it("zeigt dem Pflanzer seine Gebote, das beste oben, mit Annehmen-Button", async () => {
+		const res = await call(farmerPath());
 		expect(res.status).toBe(200);
 		const text = await res.text();
 		expect(text).toContain("Bestes Gebot");
-		expect(text).toContain("3,10");
+		expect(text.indexOf("3,40")).toBeLessThan(text.indexOf("3,10"));
+		expect(text).toContain("Dieses Gebot annehmen");
 	});
 
-	it("liest dem Pflanzer am Telefon seine Gebote vor", async () => {
+	it("liest am Telefon die Gebote vor und nennt das beste", async () => {
 		const res = (await (
 			await post("/tools/get-bids", { farmerPhone: "+49 170 1234567" })
-		).json()) as { text: string };
-		expect(res.text).toContain("1 Gebot");
-		expect(res.text).toContain("3,10 Euro pro Kilo");
+		).json()) as {
+			text: string;
+			offers: { bestMatchId?: string }[];
+		};
+		expect(res.text).toContain("2 Gebote");
+		expect(res.text).toContain("3,40 Euro pro Kilo");
+		expect(res.offers[0]!.bestMatchId).toBeDefined();
 	});
 
-	it("fragt bei erneutem Matching niemanden doppelt an", async () => {
-		await call(`/offers/${offer.id}/match`, { method: "POST" });
+	it("verkauft nur über den Zuschlag des Pflanzers: Bestätigungsseite, dann Annahme", async () => {
+		const best = (await details()).matches.find((m) => m.bidEurPerKg === 3.4)!;
+
+		const confirm = await call(`${farmerPath()}/accept?m=${best.id}`);
+		expect(confirm.status).toBe(200);
+		expect(await confirm.text()).toContain("Wirklich verkaufen?");
+		expect((await details()).offer.status).toBe("angefragt"); // Bestätigungsseite allein verkauft nichts
+
+		const res = await call(`${farmerPath()}/accept`, {
+			method: "POST",
+			headers: { "content-type": "application/x-www-form-urlencoded" },
+			body: `matchId=${best.id}`,
+		});
+		expect(res.status).toBe(200);
+		expect(await res.text()).toContain("Verkauft");
+
+		const { offer: o, matches, messages } = await details();
+		expect(o.status).toBe("verkauft");
+		expect(matches.find((m) => m.id === best.id)!.status).toBe("accepted");
+		expect(matches.filter((m) => m.status === "accepted")).toHaveLength(1);
+		expect(
+			matches
+				.filter((m) => m.id !== best.id)
+				.every((m) => m.status === "declined" || m.status === "matched"),
+		).toBe(true);
+
+		const mails = messages.filter((m) => m.channel === "email");
+		const zuschlag = mails.find((m) => m.subject?.startsWith("Zuschlag"))!;
+		expect(zuschlag.body).toContain("+491701234567"); // Gewinner bekommt den Kontakt für die Abwicklung
+		expect(mails.filter((m) => m.subject?.startsWith("Vergeben"))).toHaveLength(1);
+		expect(messages.at(-1)!.body).toContain("Verkauft!");
+	});
+
+	it("nimmt nach dem Verkauf keine Gebote und keinen zweiten Zuschlag mehr an", async () => {
+		const [, , l3] = await bidLinks();
+		expect((await placeBid(l3!, "bidEurPerKg=5")).status).toBe(409);
+		const other = (await details()).matches.find((m) => m.status === "declined" && m.bidEurPerKg)!;
+		const res = await post("/tools/accept-bid", {
+			farmerPhone: "+491701234567",
+			matchId: other.id,
+		});
+		expect(res.status).toBe(409);
+	});
+
+	it("nimmt am Telefon nur Gebote der eigenen Nummer an", async () => {
+		const res = await post("/tools/accept-bid", { farmerPhone: "+49999", matchId: "1" });
+		expect(res.status).toBe(404);
+	});
+
+	it("fragt bei erneutem Einholen niemanden doppelt an", async () => {
+		await call(`/offers/${offer.id}/request-bids`, { method: "POST" });
 		const { matches } = await details();
 		const ids = matches.map((m) => m.buyerId);
 		expect(new Set(ids).size).toBe(ids.length);
+	});
+});
+
+describe("Zuschlag am Telefon", () => {
+	it("nimmt das beste Gebot per acceptBid an", async () => {
+		await post("/buyers", {
+			name: "Telefon-Händler",
+			type: "haendler",
+			email: "tel@test.local",
+			priority: 1,
+		});
+		const created = (await (
+			await post("/offers", { ...offerInput, farmerPhone: "+49 171 5550000", variety: "Herkules" })
+		).json()) as HopOffer;
+		const d = (await (await call(`/offers/${created.id}`)).json()) as { messages: OutboxMessage[] };
+		const link = d.messages
+			.find((m) => m.channel === "email")!
+			.body.match(/https:\/\/hopps\.test(\/b\/[\w-]+)/)![1]!;
+		await call(link, {
+			method: "POST",
+			headers: { "content-type": "application/x-www-form-urlencoded" },
+			body: "bidEurPerKg=2%2C80",
+		});
+
+		const bids = (await (
+			await post("/tools/get-bids", { farmerPhone: "+491715550000" })
+		).json()) as {
+			offers: { bestMatchId: string }[];
+		};
+		const res = await post("/tools/accept-bid", {
+			farmerPhone: "0171 5550000",
+			matchId: bids.offers[0]!.bestMatchId,
+		});
+		expect(res.status).toBe(200);
+		expect(((await res.json()) as { text: string }).text).toContain("Verkauft");
+
+		const after = (await (
+			await post("/tools/get-bids", { farmerPhone: "+491715550000" })
+		).json()) as { text: string };
+		expect(after.text).toContain("ist verkauft");
 	});
 });
 

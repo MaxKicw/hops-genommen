@@ -30,9 +30,9 @@ Dazu kommt: Der Weltmarkt ist **strukturell überversorgt**. Handel und Brauer h
 Kein Formular, keine App, ein Anruf:
 
 1. **Anruf:** Der Pflanzer ruft an: „Ich hab noch zwei Tonnen Perle.“ Der Voice-Agent fragt Sorte, Menge, Erntejahr, Form und Preisvorstellung ab und bestätigt alles. Eine SMS mit Zusammenfassung und Link folgt.
-2. **Vorschlag:** Die Plattform wählt 3–5 Abnehmer aus unserer **Kundenkartei**, nach Priorität (A/B/C), Sorte und Entfernung. Brauereien im Umkreis kommen aus der Open Brewery DB in die Kartei.
-3. **Anfrage:** Ein Mensch gibt im Dashboard frei. Jeder Abnehmer bekommt eine Mail mit eigenem Gebotslink, ohne Login.
-4. **Gebote:** Jedes Gebot geht per SMS an den Pflanzer. Alle Gebote sieht er auf einer Handy-Seite, oder er ruft an und der Agent liest sie vor.
+2. **Automatische Anfrage:** Die Plattform wählt sofort 3–5 Abnehmer aus unserer **Kundenkartei**, nach Priorität (A/B/C), Sorte und Entfernung, und schickt jedem eine Mail mit eigenem Gebotslink, ohne Login. Brauereien im Umkreis kommen aus der Open Brewery DB in die Kartei. Gesperrte Abnehmer werden nie angefragt.
+3. **Gebote einsammeln:** Jedes Gebot geht per SMS an den Pflanzer. Alle Gebote sieht er auf einer Handy-Seite, oder er ruft an und der Agent liest sie vor.
+4. **Zuschlag:** Freigegeben wird nur der Verkauf. Der Pflanzer nimmt ein Gebot an, auf seiner Seite oder am Telefon. Der Käufer bekommt seinen Kontakt für die Abwicklung, alle anderen eine Absage.
 
 Liegt das Erntejahr in der Zukunft, wird daraus automatisch eine **Vertragsanfrage** für 2027 oder 2028.
 
@@ -95,9 +95,9 @@ Alle Endpoints und der Ablauf: [`platform/README.md`](platform/README.md).
 Baut alles vom Anruf bis zur Datenbank.
 
 - Telnyx AI Assistant einrichten: Begrüßung, Fragen nach Sorte, Menge, Erntejahr, Form, Preis, alles bestätigen
-- Tool-Calls `createOffer` (Angebot anlegen) und `getBids` (Gebote vorlesen) ans Backend
+- Tool-Calls `createOffer` (Angebot anlegen), `getBids` (Gebote vorlesen) und `acceptBid` (Gebot annehmen) ans Backend
 - SMS über Telnyx Messaging: SMS-fähigen Absender klären (siehe `platform/README.md`)
-- Dashboard: Angebote, vorgeschlagene Abnehmer mit Begründung, Freigabe-Button, Gebote und Postausgang live, Kundenkartei pflegen
+- Dashboard zum Beobachten: Angebote, angefragte Abnehmer mit Begründung, Gebote und Postausgang live, Kundenkartei mit Prioritäten und Sperrliste pflegen
 
 **Ordner:** `/agent`, `/platform`, `/dashboard`
 

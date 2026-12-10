@@ -11,6 +11,7 @@
 - Aufzeichnung aus oder Ansage am Anfang (aktuell an, mp3)
 - Webhook-Tool `createOffer` im Portal anlegen (URL siehe Backend unten), dann im Prompt nach der Bestätigung aufrufen lassen
 - Webhook-Tool `getBids` anlegen: `POST /tools/get-bids` mit `{ "farmerPhone": "<Anrufernummer>" }`. Fragt der Anrufer „Gibt es schon Gebote?“, ruft der Agent das Tool auf und liest das Feld `text` vor
+- Webhook-Tool `acceptBid` anlegen: `POST /tools/accept-bid` mit `{ "farmerPhone": "<Anrufernummer>", "matchId": "<bestMatchId aus getBids>" }`. Vorher im Gespräch ausdrücklich bestätigen lassen, Preis und Käufer nennen. Erst das ist der Verkauf
 - SMS: Kann und darf die geliehene Nummer SMS senden? Sonst eigener SMS-Absender (siehe `platform/README.md`, Secrets)
 
 ## Nummer zurück an Walkahead

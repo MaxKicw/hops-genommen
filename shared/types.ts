@@ -8,7 +8,7 @@ export type HopOffer = {
 	harvestYear: number; // liegt das Jahr in der Zukunft, ist es eine Vertragsanfrage
 	form: "Dolden" | "Pellets T90" | "Extrakt" | string;
 	priceIdeaEurPerKg?: number;
-	status?: "neu" | "angefragt"; // setzt der Server
+	status?: "neu" | "angefragt" | "verkauft"; // setzt der Server
 	createdAt: string; // ISO
 };
 
@@ -30,7 +30,7 @@ export type Buyer = {
 	notes?: string;
 	source: "kartei" | "openbrewerydb";
 	externalId?: string; // z. B. ID aus der Open Brewery DB
-	active: boolean;
+	active: boolean; // false = Sperrliste, wird nie angefragt
 	createdAt: string;
 };
 
@@ -44,8 +44,8 @@ export type BuyerMatch = {
 	channel: "email" | "marketplace";
 	contact?: string;
 	reason: string; // Begründung für die Auswahl (Regel oder KI)
-	// matched = vorgeschlagen, contacted = angefragt, replied = Gebot da
-	status: "matched" | "contacted" | "replied" | "declined";
+	// matched = vorgeschlagen, contacted = angefragt, replied = Gebot da, accepted = Zuschlag, declined = abgesagt
+	status: "matched" | "contacted" | "replied" | "accepted" | "declined";
 	bidEurPerKg?: number;
 	bidQuantityKg?: number;
 	bidNote?: string;
