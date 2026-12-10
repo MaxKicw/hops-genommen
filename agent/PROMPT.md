@@ -95,7 +95,7 @@ When a buyer places their first bid on an offer, the backend calls the grower th
 
 Dynamic variables the call passes: `callback_reason` (`neues_gebot`), `bid_text` (sentence to read out), `bid_buyer`, `bid_price`, `bid_quantity_kg`, `offer_variety`, `best_so_far` (`ja`/`nein`). In Telnyx, give `callback_reason` an **empty default** under dynamic variables, so inbound calls never see the literal placeholder.
 
-Without the secrets `TELNYX_API_KEY` and `CALL_CONNECTION_ID` on the worker, the callback only lands in the outbox as `dry-run`.
+`CALL_CONNECTION_ID` (TeXML app `3111779911665190490`) is set in `platform/cloudflare.config.ts`. Without the secret `TELNYX_API_KEY` the callback only lands in the outbox as `dry-run`.
 
 ## Tools (webhooks in Telnyx)
 
