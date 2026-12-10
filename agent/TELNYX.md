@@ -29,8 +29,10 @@ The number is borrowed from Walkahead: do not release it, do not cancel it.
 ## Webhook tools in the Telnyx portal
 All tools: header `Authorization: Bearer <API_TOKEN>` (token from Max), base URL `https://hopps-platform.winter-cloud-bb07.workers.dev`.
 
-- **createOffer** `POST /offers`. Description: "Saves the confirmed hop offer. Call after the caller confirmed the summary." Body: `farmerName` (string), `farmerPhone` (string), `region` (string), `variety` (string), `quantityKg` (number), `harvestYear` (number), `form` (string), `priceIdeaEurPerKg` (number, optional), `source` (string, always `phone`), `whatsappOptIn` (boolean). Requests to buyers go out right away.
-- **getBids** `POST /tools/get-bids` with `farmerPhone`. Reads out the `text` field.
+- **createOffer** `POST /offers`. Description: "Saves the confirmed hop offer. Call after the caller confirmed the summary." Body: `farmerName` (string), `farmerPhone` (string), `region` (string), `variety` (string), `quantityKg` (number), `harvestYear` (number), `form` (string, optional, default `Rohhopfen`, don't ask), `alphaPercent` (number, optional), `priceIdeaEurPerKg` (number, optional), `uncontracted` (boolean, optional, default `true`), `source` (string, always `phone`), `whatsappOptIn` (boolean). Requests to buyers go out right away. With `uncontracted: false` the backend answers `422` with a `text` to read out and creates no offer.
+- **getBids** `POST /tools/get-bids` with `farmerPhone`. Called at call start; returns `text` to read out and per offer `farmerName` for the greeting.
 - **acceptBid** `POST /tools/accept-bid` with `farmerPhone` and `matchId` (`bestMatchId` from getBids). Only after explicit confirmation: this is the sale.
 
 With `whatsappOptIn: true` the grower gets the summary and every bid by WhatsApp (template `hopps_update`, see `platform/README.md`), otherwise by SMS.
+
+Prompt: ready to paste in [`PROMPT.md`](PROMPT.md), built from the call flows in `docs/FLOW.md`.

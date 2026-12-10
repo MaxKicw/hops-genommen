@@ -37,13 +37,30 @@ button{margin-top:16px;width:100%;padding:14px;font:inherit;font-weight:700;colo
 function offerFacts(o: HopOffer, lang: "de" | "en", showPriceIdea = false) {
 	const t =
 		lang === "de"
-			? { v: "Sorte", q: "Menge", y: "Ernte", f: "Form", r: "Region", p: "Preisidee" }
-			: { v: "Variety", q: "Quantity", y: "Crop year", f: "Form", r: "Region", p: "Price idea" };
+			? {
+					v: "Sorte",
+					q: "Menge",
+					y: "Ernte",
+					f: "Form",
+					a: "Alphasäure",
+					r: "Region",
+					p: "Preisidee",
+				}
+			: {
+					v: "Variety",
+					q: "Quantity",
+					y: "Crop year",
+					f: "Form",
+					a: "Alpha acid",
+					r: "Region",
+					p: "Price idea",
+				};
 	return `<dl>
 <dt>${t.v}</dt><dd>${esc(o.variety)}</dd>
 <dt>${t.q}</dt><dd>${kg(o.quantityKg, lang)}</dd>
 <dt>${t.y}</dt><dd>${esc(o.harvestYear)}${isContractRequest(o) ? (lang === "de" ? " (Vertragsanfrage)" : " (forward contract)") : ""}</dd>
 <dt>${t.f}</dt><dd>${esc(o.form)}</dd>
+${o.alphaPercent !== undefined ? `<dt>${t.a}</dt><dd>${esc(o.alphaPercent.toLocaleString(lang === "de" ? "de-DE" : "en-GB"))} %</dd>` : ""}
 <dt>${t.r}</dt><dd>${esc(o.region)}</dd>
 ${showPriceIdea && o.priceIdeaEurPerKg !== undefined ? `<dt>${t.p}</dt><dd>${eur(o.priceIdeaEurPerKg, lang)}</dd>` : ""}
 </dl>`;

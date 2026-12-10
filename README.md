@@ -141,7 +141,7 @@ All teams work against the same types in [`shared/types.ts`](shared/types.ts): `
 ## 📁 Repo structure
 
 ```
-/agent        Telnyx assistant: prompt, tool definitions
+/agent        Telnyx assistant: prompt (PROMPT.md), setup notes
 /platform     Backend (Cloudflare Worker, TypeScript), D1, orchestration
 /dashboard    Demo dashboard
 /connectors   Open Brewery DB, email outreach, marketplace mocks

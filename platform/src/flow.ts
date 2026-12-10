@@ -31,6 +31,11 @@ export const farmerUrl = (origin: string, o: Pick<OfferRow, "farmer_token">) =>
 export const offerLine = (o: Pick<HopOffer, "quantityKg" | "variety" | "harvestYear" | "form">) =>
 	`${o.quantityKg.toLocaleString("de-DE")} kg ${o.variety}, Ernte ${o.harvestYear}, ${o.form}`;
 
+const alphaDe = (o: HopOffer) =>
+	o.alphaPercent !== undefined ? ` Alphasäure: ${o.alphaPercent.toLocaleString("de-DE")} %.` : "";
+const alphaEn = (o: HopOffer) =>
+	o.alphaPercent !== undefined ? ` Alpha acid: ${o.alphaPercent} %.` : "";
+
 const spoken = (n: number) =>
 	n.toLocaleString("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
@@ -43,7 +48,8 @@ export type OfferInput = {
 	variety: string;
 	quantityKg: number;
 	harvestYear: number;
-	form: string;
+	form?: string; // default "Rohhopfen": growers deliver dried raw hops
+	alphaPercent?: number;
 	priceIdeaEurPerKg?: number;
 	source: OfferSource;
 	whatsappOptIn?: boolean; // agreed on the phone to get messages by WhatsApp
@@ -68,13 +74,14 @@ export async function createOffer(input: OfferInput, origin: string) {
 		variety: input.variety,
 		quantity_kg: input.quantityKg,
 		harvest_year: input.harvestYear,
-		form: input.form,
+		form: input.form?.trim() || "Rohhopfen",
 		price_idea_eur_per_kg: input.priceIdeaEurPerKg ?? null,
 		status: "neu",
 		farmer_token: crypto.randomUUID(),
 		created_at: nowIso(),
 		source: input.source,
 		farmer_id: farmer.id,
+		alpha_percent: input.alphaPercent ?? null,
 	};
 	await insertOffer(row);
 
@@ -172,8 +179,8 @@ export async function requestBids(offerRow: OfferRow, origin: string) {
 			? `${contract ? "Forward contract" : "Offer"}: ${offer.quantityKg} kg ${offer.variety} (${offer.region}, crop ${offer.harvestYear})`
 			: `${contract ? "Vertragsanfrage" : "Angebot"}: ${offerLine(offer)} aus der ${offer.region}`;
 		const body = en
-			? `Hello ${m.buyer_name},\n\na grower from ${offer.region}, Germany, offers ${offer.quantityKg} kg ${offer.variety} (crop ${offer.harvestYear}, ${offer.form}).\nWe are collecting bids. You can name your price here, no login needed:\n${link}\n\nBest regards\nHops genommen`
-			: `Guten Tag ${m.buyer_name},\n\nein Pflanzer aus der ${offer.region} bietet ${offerLine(offer)} an${contract ? " und sucht dafür einen Abnahmevertrag" : ""}.\nWir holen dazu Gebote ein. Ihr Gebot geben Sie hier ab, ohne Anmeldung:\n${link}\n\nViele Grüße\nHops genommen`;
+			? `Hello ${m.buyer_name},\n\na grower from ${offer.region}, Germany, offers ${offer.quantityKg} kg ${offer.variety} (crop ${offer.harvestYear}, ${offer.form}).${alphaEn(offer)}\nWe are collecting bids. You can name your price here, no login needed:\n${link}\n\nBest regards\nHops genommen`
+			: `Guten Tag ${m.buyer_name},\n\nein Pflanzer aus der ${offer.region} bietet ${offerLine(offer)} an${contract ? " und sucht dafür einen Abnahmevertrag" : ""}.${alphaDe(offer)}\nWir holen dazu Gebote ein. Ihr Gebot geben Sie hier ab, ohne Anmeldung:\n${link}\n\nViele Grüße\nHops genommen`;
 		await sendMail({ offerId: offer.id, to: m.contact!, subject, body });
 		await db()
 			.prepare("UPDATE matches SET status = 'contacted', updated_at = ? WHERE id = ?")
@@ -302,8 +309,8 @@ export async function acceptBid(
 				? `Accepted: ${qty} kg ${o.variety} at ${eur(win.bid_eur_per_kg!, "en")}`
 				: `Zuschlag: ${qty} kg ${o.variety} zu ${price}`,
 			body: en
-				? `Hello ${win.buyer_name},\n\nthe grower has accepted your bid: ${qty} kg ${o.variety} (crop ${o.harvest_year}, ${o.form}) at ${eur(win.bid_eur_per_kg!, "en")}.\nPlease contact the grower to arrange the details:\n${o.farmer_name}, ${o.farmer_phone}\n\nBest regards\nHops genommen`
-				: `Guten Tag ${win.buyer_name},\n\nder Pflanzer hat Ihr Gebot angenommen: ${qty} kg ${o.variety}, Ernte ${o.harvest_year}, ${o.form}, zu ${price}.\nBitte melden Sie sich zur Abwicklung direkt beim Pflanzer:\n${o.farmer_name}, ${o.farmer_phone}\n\nViele Grüße\nHops genommen`,
+				? `Hello ${win.buyer_name},\n\nthe grower has accepted your bid: ${qty} kg ${o.variety} (crop ${o.harvest_year}, ${o.form}) at ${eur(win.bid_eur_per_kg!, "en")}.\nPlease contact the grower to arrange the details:\n${o.farmer_name}, ${o.farmer_phone}\nPlease check the hop certificate when you arrange delivery.\n\nBest regards\nHops genommen`
+				: `Guten Tag ${win.buyer_name},\n\nder Pflanzer hat Ihr Gebot angenommen: ${qty} kg ${o.variety}, Ernte ${o.harvest_year}, ${o.form}, zu ${price}.\nBitte melden Sie sich zur Abwicklung direkt beim Pflanzer:\n${o.farmer_name}, ${o.farmer_phone}\nBitte lassen Sie sich bei der Abwicklung das Hopfenzertifikat zeigen.\n\nViele Grüße\nHops genommen`,
 		});
 	}
 

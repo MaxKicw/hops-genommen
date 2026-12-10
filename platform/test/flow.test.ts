@@ -27,6 +27,8 @@ const offerInput = {
 	quantityKg: 2000,
 	harvestYear: 2026,
 	form: "Dolden",
+	uncontracted: true,
+	alphaPercent: 7.5,
 };
 
 it("responds on the health route", async () => {
@@ -43,6 +45,43 @@ it("rejects an offer with a quantity that is not a number", async () => {
 	const response = await post("/offers", { ...offerInput, quantityKg: "zwei Tonnen" });
 	expect(response.status).toBe(400);
 	expect(await response.json()).toMatchObject({ invalid: ["quantityKg"] });
+});
+
+it("treats the quantity as free by default and refuses contracted hops", async () => {
+	const { uncontracted: _, ...withoutAnswer } = offerInput;
+	const free = await post("/offers", { ...withoutAnswer, farmerPhone: "+49 160 9990002" });
+	expect(free.status).toBe(201);
+
+	const contracted = await post("/offers", {
+		...offerInput,
+		farmerPhone: "+49 160 9990000",
+		uncontracted: false,
+	});
+	expect(contracted.status).toBe(422);
+	expect(((await contracted.json()) as { text: string }).text).toContain("schon im Vertrag");
+	const bids = (await (await post("/tools/get-bids", { farmerPhone: "+491609990000" })).json()) as {
+		offers: unknown[];
+	};
+	expect(bids.offers).toHaveLength(0); // no offer was created
+
+	const garbled = await post("/offers", { ...offerInput, uncontracted: "vielleicht" });
+	expect(garbled.status).toBe(400);
+	expect(await garbled.json()).toMatchObject({ invalid: ["uncontracted"] });
+});
+
+it("defaults the form to Rohhopfen and rejects an impossible alpha value", async () => {
+	const { form: _, ...withoutForm } = offerInput;
+	const res = await post("/offers", {
+		...withoutForm,
+		farmerPhone: "+49 160 9990001",
+		alphaPercent: undefined,
+	});
+	expect(res.status).toBe(201);
+	expect(((await res.json()) as HopOffer).form).toBe("Rohhopfen");
+
+	const bad = await post("/offers", { ...offerInput, alphaPercent: 80 });
+	expect(bad.status).toBe(400);
+	expect(await bad.json()).toMatchObject({ invalid: ["alphaPercent"] });
 });
 
 describe("Kundenkartei", () => {
@@ -186,6 +225,7 @@ describe("Ablauf: Anruf → automatische Anfrage → Gebote → Zuschlag", () =>
 		expect(names).not.toContain("Gesperrt");
 		expect(matches[0]!.reason).toContain("A-Kunde");
 		expect(messages.filter((m) => m.channel === "email")).toHaveLength(4);
+		expect(messages.find((m) => m.channel === "email")!.body).toContain("Alphasäure: 7,5 %");
 	});
 
 	it("schickt dem Pflanzer eine Bestätigung mit Link", async () => {
@@ -202,6 +242,7 @@ describe("Ablauf: Anruf → automatische Anfrage → Gebote → Zuschlag", () =>
 		expect(page.status).toBe(200);
 		const pageHtml = await page.text();
 		expect(pageHtml).toContain("Perle");
+		expect(pageHtml).toContain("7,5 %"); // alpha acid shown to buyers
 		expect(pageHtml).not.toContain("1701234567"); // grower's phone stays private
 		expect(pageHtml).not.toContain("Preisidee"); // no anchor for bids
 
@@ -241,8 +282,9 @@ describe("Ablauf: Anruf → automatische Anfrage → Gebote → Zuschlag", () =>
 			await post("/tools/get-bids", { farmerPhone: "+49 170 1234567" })
 		).json()) as {
 			text: string;
-			offers: { bestMatchId?: string }[];
+			offers: { bestMatchId?: string; farmerName?: string }[];
 		};
+		expect(res.offers[0]!.farmerName).toBe("Testhof"); // for the greeting at call start
 		expect(res.text).toContain("2 Gebote");
 		expect(res.text).toContain("3,40 Euro pro Kilo");
 		expect(res.offers[0]!.bestMatchId).toBeDefined();
@@ -277,6 +319,7 @@ describe("Ablauf: Anruf → automatische Anfrage → Gebote → Zuschlag", () =>
 		const mails = messages.filter((m) => m.channel === "email");
 		const zuschlag = mails.find((m) => m.subject?.startsWith("Zuschlag"))!;
 		expect(zuschlag.body).toContain("+491701234567"); // winner gets the contact for fulfilment
+		expect(zuschlag.body).toContain("Hopfenzertifikat");
 		expect(mails.filter((m) => m.subject?.startsWith("Vergeben"))).toHaveLength(1);
 		expect(messages.at(-1)!.body).toContain("Verkauft!");
 	});

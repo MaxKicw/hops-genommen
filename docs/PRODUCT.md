@@ -104,7 +104,7 @@ Markers: **[n]** = source at the end, mostly trade press or associations: intere
 
 ## 6. Requirements
 
-Backend for the full flow is built and tested (`platform/`, 18 tests). Flow, data and rules: [`FLOW.md`](FLOW.md).
+Backend for the full flow is built and tested (`platform/`, 53 tests). Flow, data and rules: [`FLOW.md`](FLOW.md).
 
 ### Interfaces
 
@@ -123,7 +123,7 @@ The price idea is hidden from buyers because otherwise everyone bids exactly tha
 
 | ID | Requirement | Prio | Status |
 |---|---|---|---|
-| FR-01 | Agent captures name, region, variety, quantity (kg), harvest year (future allowed), form, optional price idea, confirms, calls `createOffer`. Phone normalized to +49… | Must | Backend ✅, Telnyx tool open |
+| FR-01 | Agent captures name, region, variety, quantity (kg), harvest year (future allowed), optional alpha acid and price idea (3 questions + confirmation, see FLOW.md); quantity asked as „noch ohne Abnehmer“, contracted hops → no offer; confirms, calls `createOffer`. Phone normalized to +49… | Must | Backend ✅, Telnyx tool open |
 | FR-02 | Confirmation SMS with summary and link to the grower page | Must | ✅ (dry run without key) |
 | FR-03 | **Buyer registry**: type, contact, city, varieties, **priority A/B/C** | Must | ✅ API, dashboard page open |
 | FR-04 | **Nearby breweries** from Open Brewery DB, import as C buyer with one click | Must | ✅ API |
@@ -171,7 +171,7 @@ The price idea is hidden from buyers because otherwise everyone bids exactly tha
 | Who | Does | Done when |
 |---|---|---|
 | P1 Voice | Telnyx tools `createOffer`, `getBids`, `acceptBid`; prompt with confirmation before selling; clarify SMS sender | A call creates an offer. A second call reads bids and accepts the best after confirmation |
-| P2 Backend | Migration 0002 live, deploy, secrets, optional token | Live URL passes the flow in `platform/README.md` |
+| P2 Backend | Migrations 0003 and 0004 live, deploy, secrets, optional token | Live URL passes the flow in `platform/README.md` |
 | P3 Registry & matching | 10–15 demo buyers with own test addresses, import nearby breweries, optional Gemini reasons | "Perle, 2 t" yields 3–5 sensible buyers |
 | P4 Outreach | Sharpen email texts, marketplace mock. Emails are never sent, only shown from the outbox | Email shows up in the outbox |
 | P5 Dashboard | Watch: offers, requests, live bids, outbox. Maintain: registry with priorities and block list, nearby breweries | Readable on a projector, updates without reload |

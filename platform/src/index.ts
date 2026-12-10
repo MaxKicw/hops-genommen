@@ -86,6 +86,14 @@ const toNumber = (v: unknown) => {
 
 // ---------- Create offer (tool call createOffer from the Telnyx assistant, dashboard) ----------
 
+// "ja", "yes", true, "true", 1 → true; "nein", "no", false, "false", 0 → false
+const toBool = (v: unknown) => {
+	const s = text(v).trim().toLowerCase();
+	if (["true", "ja", "yes", "1"].includes(s)) return true;
+	if (["false", "nein", "no", "0"].includes(s)) return false;
+	return undefined;
+};
+
 async function postOffer(req: Request, origin: string): Promise<Response> {
 	const b = await readBody(req);
 	const required = [
@@ -95,7 +103,6 @@ async function postOffer(req: Request, origin: string): Promise<Response> {
 		"variety",
 		"quantityKg",
 		"harvestYear",
-		"form",
 	] as const;
 	const missing = required.filter((k) => b?.[k] === undefined || b?.[k] === null || b?.[k] === "");
 	if (!b || missing.length) {
@@ -110,11 +117,20 @@ async function postOffer(req: Request, origin: string): Promise<Response> {
 	const quantityKg = toNumber(b.quantityKg);
 	const harvestYear = toNumber(b.harvestYear);
 	const priceIdea = toNumber(b.priceIdeaEurPerKg);
+	const alpha = toNumber(b.alphaPercent);
+	// Only free quantity. Default: free, because the grower calls to sell. Only an explicit
+	// "under contract" from the agent stops the offer (selling it would breach the contract)
+	const uncontracted =
+		b.uncontracted === undefined || b.uncontracted === null || b.uncontracted === ""
+			? true
+			: toBool(b.uncontracted);
 	const invalid = [
 		!(quantityKg! > 0) && "quantityKg",
 		!(Number.isInteger(harvestYear) && harvestYear! >= 2000 && harvestYear! <= 2100) &&
 			"harvestYear",
 		priceIdea !== undefined && !(priceIdea > 0) && "priceIdeaEurPerKg",
+		alpha !== undefined && !(alpha > 0 && alpha <= 25) && "alphaPercent",
+		uncontracted === undefined && "uncontracted",
 		!normalizePhone(text(b.farmerPhone)) && "farmerPhone",
 	].filter(Boolean);
 	if (invalid.length) {
@@ -125,6 +141,14 @@ async function postOffer(req: Request, origin: string): Promise<Response> {
 		});
 		return json({ error: "invalid fields", invalid }, 400);
 	}
+	if (!uncontracted)
+		return json(
+			{
+				error: "not free",
+				text: "Für Hopfen, der schon im Vertrag ist, holen wir keine Gebote ein. Melden Sie sich gern, wenn Sie freie Ware haben.",
+			},
+			422,
+		);
 
 	const source = b.source === "phone" || b.source === "whatsapp" ? b.source : "api";
 	const r = await createOffer(
@@ -136,6 +160,7 @@ async function postOffer(req: Request, origin: string): Promise<Response> {
 			quantityKg: quantityKg!,
 			harvestYear: harvestYear!,
 			form: text(b.form),
+			alphaPercent: alpha,
 			priceIdeaEurPerKg: priceIdea,
 			source,
 			whatsappOptIn:
@@ -212,6 +237,7 @@ async function getBidsForPhone(req: Request): Promise<Response> {
 		text: overview.map((r) => r.text).join(" "),
 		offers: overview.map((r) => ({
 			offerId: r.offer.id,
+			farmerName: r.offer.farmer_name, // for the greeting at call start
 			text: r.text,
 			sold: r.sold,
 			bestMatchId: r.best ? String(r.best.id) : undefined, // for the acceptBid tool call

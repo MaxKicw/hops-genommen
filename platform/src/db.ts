@@ -34,6 +34,7 @@ export type OfferRow = {
 	created_at: string;
 	source: OfferSource;
 	farmer_id: string | null;
+	alpha_percent: number | null;
 };
 
 export const toOffer = (r: OfferRow): HopOffer => ({
@@ -45,6 +46,7 @@ export const toOffer = (r: OfferRow): HopOffer => ({
 	quantityKg: r.quantity_kg,
 	harvestYear: r.harvest_year,
 	form: r.form,
+	alphaPercent: opt(r.alpha_percent),
 	priceIdeaEurPerKg: opt(r.price_idea_eur_per_kg),
 	status: r.status,
 	source: r.source,
@@ -55,8 +57,8 @@ export const toOffer = (r: OfferRow): HopOffer => ({
 export async function insertOffer(r: OfferRow): Promise<void> {
 	await db()
 		.prepare(
-			`INSERT INTO offers (id, farmer_name, farmer_phone, region, variety, quantity_kg, harvest_year, form, price_idea_eur_per_kg, status, farmer_token, created_at, source, farmer_id)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			`INSERT INTO offers (id, farmer_name, farmer_phone, region, variety, quantity_kg, harvest_year, form, price_idea_eur_per_kg, status, farmer_token, created_at, source, farmer_id, alpha_percent)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		)
 		.bind(
 			r.id,
@@ -73,6 +75,7 @@ export async function insertOffer(r: OfferRow): Promise<void> {
 			r.created_at,
 			r.source,
 			r.farmer_id,
+			r.alpha_percent,
 		)
 		.run();
 }
