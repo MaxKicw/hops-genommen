@@ -188,11 +188,11 @@ Migrate live first, then deploy.
 
 ### Secrets for SMS and email
 
-| Name                 | Purpose                                                                                                                                                                                                                                                                                           |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `TELNYX_API_KEY`     | SMS via Telnyx Messaging, and the callback about a new bid                                                                                                                                                                                                                                        |
-| `SMS_FROM`           | SMS-capable sender. **Open:** whether the borrowed Walkahead number can and may send SMS; clarify with Max. Otherwise an own number or an alphanumeric sender                                                                                                                                     |
-| `AGENT_PHONE`        | Number shown on the grower page. Default: the Telnyx number                                                                                                                                                                                                                                       |
+| Name             | Purpose                                                                                                                                                                                                                                                                                          |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `TELNYX_API_KEY` | SMS via Telnyx Messaging, and the callback about a new bid (outbound AI call over the TeXML app `CALL_CONNECTION_ID` from `cloudflare.config.ts`, 8 to 20 o'clock, at most one call per offer in 15 minutes). **Set live.** Calls to Germany are allowed in the outbound voice profile "Default" |
+| `SMS_FROM`       | SMS-capable sender. **Open:** whether the borrowed Walkahead number can and may send SMS; clarify with Max. Otherwise an own number or an alphanumeric sender                                                                                                                                    |
+| `AGENT_PHONE`    | Number shown on the grower page. Default: the Telnyx number                                                                                                                                                                                                                                      |
 
 Without a key, that channel runs as a dry run.
 
