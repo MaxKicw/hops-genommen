@@ -75,7 +75,3 @@ export function rankBuyers(offer: HopOffer, buyers: Buyer[], limit = 5): RankedB
 				.join(" · "),
 		}));
 }
-
-// A future harvest year means a contract request, not a spot sale
-export const isContractRequest = (offer: HopOffer, now = new Date()) =>
-	offer.harvestYear > now.getFullYear();

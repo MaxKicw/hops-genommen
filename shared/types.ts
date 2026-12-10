@@ -1,19 +1,26 @@
-export type OfferSource = "phone" | "whatsapp" | "api";
+export type OfferSource = "phone" | "whatsapp" | "web" | "api";
+
+// neu/angefragt = open for bids. abgelaufen = valid_until passed, zurueckgezogen = withdrawn by the grower
+export type OfferStatus = "neu" | "angefragt" | "verkauft" | "abgelaufen" | "zurueckgezogen";
 
 export type HopOffer = {
 	id: string;
 	farmerName: string;
 	farmerPhone: string;
 	region: "Hallertau" | "Spalt" | "Hersbruck" | "Tettnang" | "Elbe-Saale" | string;
+	city?: string; // town of the farm, shown to buyers with the region
 	variety: string; // e.g. "Perle", "Hallertauer Tradition", "Mandarina Bavaria"
 	quantityKg: number;
-	harvestYear: number; // a future year makes it a contract request
+	harvestYear: number;
 	form: "Rohhopfen" | "Pellets T90" | "Extrakt" | string; // optional on input, default "Rohhopfen"
 	alphaPercent?: number; // alpha acid in %, if the grower knows it
+	organic?: boolean; // undefined = not stated
+	originSeal?: boolean; // e.g. Hallertau g.g.A.; undefined = not stated
 	priceIdeaEurPerKg?: number;
 	// Input only, optional (default true): false = the quantity is under contract, no offer is created
 	uncontracted?: boolean;
-	status?: "neu" | "angefragt" | "verkauft"; // set by the server
+	status?: OfferStatus; // set by the server
+	validUntil?: string; // ISO; input: validDays (default 14)
 	source?: OfferSource; // where the offer came from
 	farmerId?: string;
 	createdAt: string; // ISO
@@ -78,6 +85,7 @@ export type WhatsAppStatus = "none" | "pending" | "opted_in" | "connected" | "st
 export type Farmer = {
 	id: string;
 	name?: string;
+	city?: string; // town of the farm, the web form takes it from here
 	phone: string; // E.164
 	whatsappStatus: WhatsAppStatus;
 	lastInboundAt?: string;

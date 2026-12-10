@@ -1,4 +1,4 @@
-import { bindings, defineConfig } from "cf/config";
+import { bindings, defineConfig, triggers } from "cf/config";
 import * as entrypoint from "./src/index.ts" with { type: "cf-worker" };
 
 export default defineConfig({
@@ -6,6 +6,10 @@ export default defineConfig({
 		name: "hopps-platform",
 		compatibilityDate: "2026-12-07",
 		entrypoint,
+		// Daily at 03:00 UTC: offers past valid_until become "abgelaufen" (see scheduled() in src/index.ts)
+		triggers: [triggers.scheduled({ schedule: "0 3 * * *" })],
+		workersDev: true, // the live URL the Telnyx tools call; keep it on explicitly
+
 		env: {
 			DB: bindings.d1({ name: "hopps-db" }),
 			// WhatsApp Cloud API (Meta). Secrets siehe README, sie sind optional:

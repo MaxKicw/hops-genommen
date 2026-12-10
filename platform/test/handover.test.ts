@@ -1,0 +1,298 @@
+// Features from the dashboard handover (docs/HANDOVER-agent-backend.md)
+import { env, exports } from "cloudflare:workers";
+import { beforeAll, describe, expect, it } from "vite-plus/test";
+import type { BuyerMatch, Farmer, HopOffer, OutboxMessage } from "../../shared/types.ts";
+import { estimateRange } from "../src/prices.ts";
+
+const BASE = "https://hopps.test";
+const call = (path: string, init: RequestInit = {}) =>
+	exports.default.fetch(`${BASE}${path}`, {
+		redirect: "manual",
+		...init,
+		headers: { authorization: "Bearer test-token", ...(init.headers as Record<string, string>) },
+	});
+const post = (path: string, body: unknown) =>
+	call(path, {
+		method: "POST",
+		headers: { "content-type": "application/json" },
+		body: JSON.stringify(body),
+	});
+const form = (path: string, body: Record<string, string>) =>
+	call(path, {
+		method: "POST",
+		headers: { "content-type": "application/x-www-form-urlencoded" },
+		body: new URLSearchParams(body).toString(),
+	});
+
+type Created = HopOffer & { farmerUrl: string; contacted: number };
+type Details = { offer: HopOffer; matches: BuyerMatch[]; messages: OutboxMessage[] };
+
+const input = {
+	farmerName: "Hopfenhof Huber",
+	farmerPhone: "0171 2223334",
+	region: "Hallertau",
+	city: "Wolnzach",
+	variety: "Perle",
+	quantityKg: 2000,
+	harvestYear: 2026,
+	form: "Pellets T90",
+	alphaPercent: 7.4,
+	organic: true,
+	originSeal: true,
+	validDays: 10,
+	priceIdeaEurPerKg: 3,
+	source: "phone",
+};
+
+let n = 0;
+async function newOffer(extra: Record<string, unknown> = {}): Promise<Created> {
+	const res = await post("/offers", { ...input, farmerPhone: `0171 22233${40 + n++}`, ...extra });
+	expect(res.status).toBe(201);
+	return (await res.json()) as Created;
+}
+const details = async (o: { id: string }) =>
+	(await (await call(`/offers/${o.id}`)).json()) as Details;
+const path = (url: string) => new URL(url).pathname;
+const bidLinks = async (o: { id: string }) =>
+	(await details(o)).messages
+		.filter((m) => m.channel === "email")
+		.map((m) => m.body.match(/https?:\/\/\S+\/b\/\S+/)![0])
+		.map(path);
+
+beforeAll(async () => {
+	await post("/buyers", { name: "Händler A", type: "haendler", email: "a@t.local", priority: 1 });
+	await post("/buyers", { name: "Händler B", type: "haendler", email: "b@t.local", priority: 2 });
+});
+
+describe("Preisspanne für Käufer", () => {
+	const now = new Date("2026-12-10T00:00:00Z");
+	const o = {
+		variety: "Perle",
+		form: "Rohhopfen",
+		harvestYear: 2026,
+		alphaPercent: undefined,
+		organic: undefined,
+	};
+
+	it("nimmt den Grundwert aus dem Marktbericht", () => {
+		expect(estimateRange(o, now)).toEqual({ lo: 1, hi: 3, assumed: false });
+	});
+
+	it("schlägt Form und Bio auf und zieht für alte Ernte ab", () => {
+		expect(estimateRange({ ...o, form: "Pellets T90" }, now)).toMatchObject({ lo: 1.2, hi: 3.5 });
+		expect(estimateRange({ ...o, organic: true }, now)).toMatchObject({ lo: 1.3, hi: 3.9 });
+		expect(estimateRange({ ...o, harvestYear: 2025 }, now)).toMatchObject({ lo: 0.8, hi: 2.4 });
+	});
+
+	it("rechnet Bittersorten über die Alphasäure, ohne Alphawert gibt es keine Spanne", () => {
+		const herkules = { ...o, variety: "Herkules" };
+		expect(estimateRange(herkules, now)).toBeUndefined();
+		expect(estimateRange({ ...herkules, alphaPercent: 16 }, now)).toMatchObject({
+			lo: 3.6,
+			hi: 4.4,
+		});
+	});
+
+	it("markiert Sorten, die nicht im Bericht stehen, als Annahme", () => {
+		expect(estimateRange({ ...o, variety: "Unbekannt" }, now)).toMatchObject({ assumed: true });
+	});
+});
+
+describe("Neue Felder", () => {
+	let offer: Created;
+	beforeAll(async () => {
+		offer = await newOffer();
+	});
+
+	it("speichert Ort, Bio, Siegel und Gültigkeit", () => {
+		expect(offer).toMatchObject({ city: "Wolnzach", organic: true, originSeal: true });
+		const days = (Date.parse(offer.validUntil!) - Date.parse(offer.createdAt)) / 86_400_000;
+		expect(days).toBeCloseTo(10);
+	});
+
+	it("nennt Ort, Bio und Siegel in der Anfrage an Käufer", async () => {
+		const mail = (await details(offer)).messages.find((m) => m.channel === "email")!;
+		expect(mail.body).toContain("Wolnzach (Hallertau)");
+		expect(mail.body).toContain("Bio.");
+		expect(mail.body).toContain("Herkunftssiegel");
+		expect(mail.body).not.toContain("Abnahmevertrag");
+	});
+
+	it("zeigt Käufern Ort und Preisspanne, nie die Preisidee", async () => {
+		const html = await (await call((await bidLinks(offer))[0]!)).text();
+		expect(html).toContain("Wolnzach");
+		expect(html).toContain("Geschätzter Marktwert");
+		expect(html).toContain("Hopfenmarktbericht");
+		expect(html).not.toContain("Preisidee");
+	});
+
+	it("legt den Ort im Profil des Landwirts ab", async () => {
+		const farmer = (await (await call(`/farmers/${offer.farmerId}`)).json()) as Farmer;
+		expect(farmer.city).toBe("Wolnzach");
+	});
+
+	it("gibt dem Telefon-Agenten den Ort zurück", async () => {
+		const res = (await (
+			await post("/tools/get-bids", { farmerPhone: offer.farmerPhone })
+		).json()) as {
+			offers: { city?: string }[];
+		};
+		expect(res.offers[0]!.city).toBe("Wolnzach");
+	});
+
+	it("lehnt unsinnige Werte ab", async () => {
+		const res = await post("/offers", { ...input, validDays: 0, organic: "vielleicht" });
+		expect(res.status).toBe(400);
+		expect(await res.json()).toMatchObject({ invalid: ["validDays", "organic"] });
+	});
+});
+
+describe("Gültigkeit: zurückziehen, wieder einstellen, verlängern, ablaufen", () => {
+	let offer: Created;
+	let farmer: string;
+	beforeAll(async () => {
+		offer = await newOffer();
+		farmer = path(offer.farmerUrl);
+	});
+
+	it("verlängert um 14 Tage ab dem bisherigen Ende", async () => {
+		const before = Date.parse((await details(offer)).offer.validUntil!);
+		const res = await form(`${farmer}/extend`, {});
+		expect(res.status).toBe(200);
+		const after = Date.parse((await details(offer)).offer.validUntil!);
+		expect((after - before) / 86_400_000).toBeCloseTo(14);
+	});
+
+	it("zieht zurück: Käufer können nicht mehr bieten, der Hof nicht mehr annehmen", async () => {
+		const [link] = await bidLinks(offer);
+		await form(link!, { bidEurPerKg: "3,00", bidQuantityKg: "2000" });
+
+		const res = await form(`${farmer}/withdraw`, {});
+		expect(res.status).toBe(200);
+		expect(await res.text()).toContain("Wieder einstellen");
+		expect((await details(offer)).offer.status).toBe("zurueckgezogen");
+
+		expect(await (await call(link!)).text()).toContain("nicht mehr verfügbar");
+		expect((await form(link!, { bidEurPerKg: "3,50" })).status).toBe(409);
+
+		const bid = (await details(offer)).matches.find((m) => m.status === "replied")!;
+		expect((await form(`${farmer}/accept`, { matchId: bid.id! })).status).toBe(409);
+
+		const phone = (await (
+			await post("/tools/get-bids", { farmerPhone: offer.farmerPhone })
+		).json()) as {
+			text: string;
+			offers: { bestMatchId?: string }[];
+		};
+		expect(phone.text).toContain("zurückgezogen");
+		expect(phone.offers[0]!.bestMatchId).toBeUndefined();
+	});
+
+	it("stellt wieder ein, für 14 Tage, die Gebote bleiben", async () => {
+		const res = await post(`/offers/${offer.id}/relist`, {});
+		expect(res.status).toBe(200);
+		const d = await details(offer);
+		expect(d.offer.status).toBe("angefragt");
+		expect((Date.parse(d.offer.validUntil!) - Date.now()) / 86_400_000).toBeCloseTo(14, 0);
+		expect(d.matches.some((m) => m.status === "replied")).toBe(true);
+		expect((await post(`/offers/${offer.id}/relist`, {})).status).toBe(409); // already open
+	});
+
+	it("läuft nach dem Ende ab, auch ohne Cron beim nächsten Aufruf", async () => {
+		await env.DB.prepare("UPDATE offers SET valid_until = ? WHERE id = ?")
+			.bind(new Date(Date.now() - 1000).toISOString(), offer.id)
+			.run();
+		const d = await details(offer);
+		expect(d.offer.status).toBe("abgelaufen");
+		expect(await (await call(farmer)).text()).toContain("abgelaufen");
+		expect((await post(`/offers/${offer.id}/extend`, {})).status).toBe(409);
+	});
+});
+
+describe("Zuschlag: direkter Kontakt, 5 % Provision zahlt der Käufer", () => {
+	let offer: Created;
+	let links: string[];
+	beforeAll(async () => {
+		offer = await newOffer();
+		links = await bidLinks(offer);
+		await form(links[0]!, { bidEurPerKg: "3,00", bidQuantityKg: "2000" });
+		await form(links[1]!, { bidEurPerKg: "2,50", bidQuantityKg: "2000" });
+		const best = (await details(offer)).matches.find((m) => m.bidEurPerKg === 3)!;
+		expect((await form(`${path(offer.farmerUrl)}/accept`, { matchId: best.id! })).status).toBe(200);
+	});
+
+	it("schickt dem Gewinner Kontakt, Ort, Kaufsumme und Provision", async () => {
+		const mail = (await details(offer)).messages.find((m) => m.subject?.startsWith("Zuschlag"))!;
+		expect(mail.body).toContain("Hopfenhof Huber, Wolnzach, +49");
+		expect(mail.body).toMatch(/Kaufsumme: 6\.000,00\s€/); // Intl puts a no-break space before €
+		expect(mail.body).toContain("Provision an hops genommen (5 % der Kaufsumme");
+		expect(mail.body).toMatch(/300,00\s€/);
+	});
+
+	it("zeigt nur dem Gewinner auf der Gebotsseite den Hof und die Provision", async () => {
+		const won = await (await call(links[0]!)).text();
+		expect(won).toContain("Kontakt zum Hof");
+		expect(won).toContain("300,00");
+		const lost = await (await call(links[1]!)).text();
+		expect(lost).not.toContain("Kontakt zum Hof");
+		expect(lost).not.toContain("+49171");
+	});
+
+	it("sagt dem Landwirt, dass der Käufer die Provision zahlt", async () => {
+		expect(await (await call(path(offer.farmerUrl))).text()).toContain(
+			"Die Provision von 5 % zahlt der Käufer",
+		);
+	});
+});
+
+describe("Web-Formular für Landwirte", () => {
+	let offer: Created;
+	beforeAll(async () => {
+		offer = await newOffer();
+	});
+
+	it("nimmt Name, Region und Ort aus dem Profil", async () => {
+		const res = await call(`${path(offer.farmerUrl)}/new`);
+		expect(res.status).toBe(200);
+		const html = await res.text();
+		expect(html).toContain("Hopfenhof Huber");
+		expect(html).toContain("Wolnzach (Hallertau)");
+	});
+
+	it("stellt das Angebot sofort ein, ohne Entwurf, mit Quelle web", async () => {
+		const res = await form(`${path(offer.farmerUrl)}/new`, {
+			variety: "Herkules",
+			quantityKg: "1500",
+			harvestYear: "2026",
+			form: "Pellets T90",
+			alphaPercent: "16,2",
+			organic: "ja",
+			validDays: "14",
+		});
+		expect(res.status).toBe(303);
+		const page = await call(path(res.headers.get("location")!));
+		expect(await page.text()).toContain("Herkules");
+
+		const all = (await (await call(`/offers?farmerId=${offer.farmerId}`)).json()) as HopOffer[];
+		const web = all.find((o) => o.variety === "Herkules")!;
+		expect(web).toMatchObject({
+			source: "web",
+			city: "Wolnzach",
+			organic: true,
+			originSeal: false,
+			alphaPercent: 16.2,
+			status: "angefragt",
+		});
+	});
+
+	it("zeigt Fehler im Formular und behält die Eingaben", async () => {
+		const res = await form(`${path(offer.farmerUrl)}/new`, {
+			variety: "Perle",
+			quantityKg: "viel",
+		});
+		expect(res.status).toBe(400);
+		const html = await res.text();
+		expect(html).toContain("Bitte prüfen");
+		expect(html).toContain('value="viel"');
+	});
+});

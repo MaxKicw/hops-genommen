@@ -1,5 +1,6 @@
 import type { BuyerMatch, HopOffer } from "../../shared/types.ts";
-import { isContractRequest, typeLabel } from "./matching.ts";
+import { typeLabel } from "./matching.ts";
+import { PRICE_SOURCE, estimateRange } from "./prices.ts";
 
 // Plain mobile pages without login (UI text is German/English for buyers, German for growers):
 // /b/:token  bid page for the buyer (link from the email)
@@ -44,6 +45,10 @@ function offerFacts(o: HopOffer, lang: "de" | "en", showPriceIdea = false) {
 					f: "Form",
 					a: "Alphasäure",
 					r: "Region",
+					c: "Ort",
+					o: "Bio",
+					s: "Herkunftssiegel",
+					u: "Gültig bis",
 					p: "Preisidee",
 				}
 			: {
@@ -53,18 +58,37 @@ function offerFacts(o: HopOffer, lang: "de" | "en", showPriceIdea = false) {
 					f: "Form",
 					a: "Alpha acid",
 					r: "Region",
+					c: "Town",
+					o: "Organic",
+					s: "Origin seal",
+					u: "Valid until",
 					p: "Price idea",
 				};
 	return `<dl>
 <dt>${t.v}</dt><dd>${esc(o.variety)}</dd>
 <dt>${t.q}</dt><dd>${kg(o.quantityKg, lang)}</dd>
-<dt>${t.y}</dt><dd>${esc(o.harvestYear)}${isContractRequest(o) ? (lang === "de" ? " (Vertragsanfrage)" : " (forward contract)") : ""}</dd>
+<dt>${t.y}</dt><dd>${esc(o.harvestYear)}</dd>
 <dt>${t.f}</dt><dd>${esc(o.form)}</dd>
 ${o.alphaPercent !== undefined ? `<dt>${t.a}</dt><dd>${esc(o.alphaPercent.toLocaleString(lang === "de" ? "de-DE" : "en-GB"))} %</dd>` : ""}
 <dt>${t.r}</dt><dd>${esc(o.region)}</dd>
+${o.city ? `<dt>${t.c}</dt><dd>${esc(o.city)}</dd>` : ""}
+${o.organic ? `<dt>${t.o}</dt><dd>✓</dd>` : ""}
+${o.originSeal ? `<dt>${t.s}</dt><dd>✓</dd>` : ""}
+${o.validUntil ? `<dt>${t.u}</dt><dd>${esc(new Date(o.validUntil).toLocaleDateString(lang === "de" ? "de-DE" : "en-GB"))}</dd>` : ""}
 ${showPriceIdea && o.priceIdeaEurPerKg !== undefined ? `<dt>${t.p}</dt><dd>${eur(o.priceIdeaEurPerKg, lang)}</dd>` : ""}
 </dl>`;
 }
+
+// Estimated market value for buyers, never the grower's price idea
+function priceRange(o: HopOffer, lang: "de" | "en") {
+	const r = estimateRange(o);
+	if (!r) return "";
+	const de = lang === "de";
+	return `<div class="card"><b>${de ? "Geschätzter Marktwert" : "Estimated market value"}:</b> ${eur(r.lo, lang).replace(/ .*/, "")} – ${eur(r.hi, lang)}
+<div class="muted">${de ? "Schätzung aus dem" : "Estimate based on the"} <a href="${esc(PRICE_SOURCE.url)}">${esc(PRICE_SOURCE.label)}</a>${r.assumed ? (de ? ", Sorte nicht im Bericht (Annahme)" : ", variety not in the report (assumption)") : ""}. ${de ? "Zuschläge für Form, Bio und Erntealter sind Annahmen." : "Markups for form, organic and crop age are assumptions."}</div></div>`;
+}
+
+export type Award = { farm: string; total: string; commission: string };
 
 export function bidPage(
 	o: HopOffer,
@@ -72,6 +96,7 @@ export function bidPage(
 	lang: "de" | "en",
 	flash?: string,
 	closed = false,
+	award?: Award,
 ) {
 	const t =
 		lang === "de"
@@ -101,7 +126,15 @@ export function bidPage(
 		t.title,
 		`<h1>${t.title}</h1><p class="muted">${t.intro}</p>
 ${flash ? `<div class="card best">${esc(flash)}</div>` : ""}
-<div class="card">${offerFacts(o, lang)}</div>${current}
+${
+	award
+		? `<div class="card best"><b>${lang === "de" ? "Kontakt zum Hof" : "Contact the farm"}:</b> ${esc(award.farm)}
+<div>${lang === "de" ? "Kaufsumme" : "Purchase total"}: ${esc(award.total)}</div>
+<div>${lang === "de" ? "Ihre Provision an hops genommen (5 %)" : "Your commission to hops genommen (5 %)"}: ${esc(award.commission)}</div>
+<div class="muted">${lang === "de" ? "Lieferung, Zertifikat und Zahlung klären Sie direkt mit dem Hof. hops genommen vermittelt nur." : "Arrange delivery, certificate and payment directly with the farm. hops genommen only brokers."}</div></div>`
+		: ""
+}
+<div class="card">${offerFacts(o, lang)}</div>${closed ? "" : priceRange(o, lang)}${current}
 ${
 	closed
 		? ""
@@ -128,11 +161,16 @@ export function farmerPage(
 		.sort((a, b) => (b.bidEurPerKg ?? 0) - (a.bidEurPerKg ?? 0));
 	const asked = matches.filter((m) => m.status !== "matched").length;
 
+	const open = o.status === "neu" || o.status === "angefragt";
 	const status = sold
-		? `Verkauft an ${sold.buyerName} zu ${eur(sold.bidEurPerKg!)}. ${sold.buyerName} meldet sich zur Abwicklung bei Ihnen.`
-		: o.status === "neu"
-			? "Wir suchen passende Abnehmer und melden uns per WhatsApp oder SMS."
-			: `${asked} Abnehmer angefragt, ${bids.length} ${bids.length === 1 ? "Gebot" : "Gebote"} bisher. Verkauft wird erst, wenn Sie ein Gebot annehmen.`;
+		? `Verkauft an ${sold.buyerName} zu ${eur(sold.bidEurPerKg!)}. ${sold.buyerName} meldet sich zur Abwicklung bei Ihnen. Die Provision von 5 % zahlt der Käufer, Sie zahlen nichts.`
+		: o.status === "abgelaufen"
+			? "Dieses Angebot ist abgelaufen. Käufer können nicht mehr bieten. Sie können es wieder einstellen."
+			: o.status === "zurueckgezogen"
+				? "Sie haben dieses Angebot zurückgezogen. Käufer können nicht mehr bieten."
+				: o.status === "neu"
+					? "Wir suchen passende Abnehmer und melden uns per WhatsApp oder SMS."
+					: `${asked} Abnehmer angefragt, ${bids.length} ${bids.length === 1 ? "Gebot" : "Gebote"} bisher. Verkauft wird erst, wenn Sie ein Gebot annehmen.`;
 
 	const list = bids.length
 		? bids
@@ -144,7 +182,7 @@ export function farmerPage(
 <span class="tag">${sold ? "Verkauft" : i === 0 ? "Bestes Gebot" : typeLabel(m.buyerType)}</span></div>
 <div>${esc(m.buyerName)} · ${typeLabel(m.buyerType)}</div>
 <div class="muted">${kg(m.bidQuantityKg ?? o.quantityKg, "de")}${m.bidNote ? ` · ${esc(m.bidNote)}` : ""}</div>
-${sold ? "" : `<a class="btn" href="/p/${esc(token)}/accept?m=${esc(m.id)}">Dieses Gebot annehmen</a>`}</div>`,
+${sold || !open ? "" : `<a class="btn" href="/p/${esc(token)}/accept?m=${esc(m.id)}">Dieses Gebot annehmen</a>`}</div>`,
 				)
 				.join("")
 		: `<div class="card muted">Noch keine Gebote. Sie bekommen eine Nachricht per WhatsApp oder SMS, sobald eines da ist.</div>`;
@@ -154,6 +192,8 @@ ${sold ? "" : `<a class="btn" href="/p/${esc(token)}/accept?m=${esc(m.id)}">Dies
 		`<h1>Ihr Hopfen, Ihre Gebote</h1><p class="muted">${esc(status)}</p>
 ${flash ? `<div class="card best">${esc(flash)}</div>` : ""}
 <div class="card">${offerFacts(o, "de", true)}</div>${list}
+${actions(o, token, open)}
+<p><a href="/p/${esc(token)}/new">Neues Angebot einstellen</a></p>
 <p class="muted">Fragen? Rufen Sie uns an: <a href="tel:${esc(agentPhone.replace(/\s/g, ""))}">${esc(agentPhone)}</a></p>`,
 		"de",
 	);
@@ -171,6 +211,48 @@ export function confirmPage(o: HopOffer, m: BuyerMatch, token: string) {
 <form method="post" action="/p/${esc(token)}/accept"><input type="hidden" name="matchId" value="${esc(m.id)}">
 <button>Ja, verkaufen</button></form>
 <p><a href="/p/${esc(token)}">Zurück zu allen Geboten</a></p>`,
+		"de",
+	);
+}
+
+// Extend, withdraw, relist: plain forms on the grower page
+function actions(o: HopOffer, token: string, open: boolean) {
+	const form = (action: string, label: string) =>
+		`<form method="post" action="/p/${esc(token)}/${action}"><button>${label}</button></form>`;
+	if (open)
+		return form("extend", "Um 14 Tage verlängern") + form("withdraw", "Angebot zurückziehen");
+	if (o.status === "abgelaufen" || o.status === "zurueckgezogen")
+		return form("relist", "Wieder einstellen (14 Tage)");
+	return "";
+}
+
+const FORMS = ["Rohhopfen", "Dolden", "Pellets T90", "Extrakt"];
+
+/** Web form for growers: same fields as the phone agent, goes live right away (no draft) */
+export function newOfferPage(
+	token: string,
+	profile: { name: string; region: string; city?: string },
+	error?: string,
+	values: Record<string, string> = {},
+) {
+	const v = (k: string, d = "") => esc(values[k] ?? d);
+	const year = new Date().getFullYear();
+	return page(
+		"Neues Angebot",
+		`<h1>Neues Angebot</h1><p class="muted">${esc(profile.name)} · ${esc(profile.city ? `${profile.city} (${profile.region})` : profile.region)}. Das Angebot ist sofort online, wir fragen gleich Abnehmer an.</p>
+${error ? `<div class="card best">${esc(error)}</div>` : ""}
+<form method="post" action="/p/${esc(token)}/new" class="card">
+<label for="v">Sorte</label><input id="v" name="variety" required value="${v("variety")}" placeholder="Perle">
+<label for="q">Menge in kg (noch ohne Abnehmer)</label><input id="q" name="quantityKg" inputmode="numeric" required value="${v("quantityKg")}">
+<label for="y">Erntejahr</label><input id="y" name="harvestYear" inputmode="numeric" required value="${v("harvestYear", String(year))}">
+<label for="f">Form</label><select id="f" name="form">${FORMS.map((f) => `<option${(values.form ?? "Rohhopfen") === f ? " selected" : ""}>${f}</option>`).join("")}</select>
+<label for="a">Alphasäure in % (optional)</label><input id="a" name="alphaPercent" inputmode="decimal" value="${v("alphaPercent")}">
+<label><input type="checkbox" name="organic" value="ja"${values.organic ? " checked" : ""}> Bio-zertifiziert</label>
+<label><input type="checkbox" name="originSeal" value="ja"${values.originSeal ? " checked" : ""}> Herkunftssiegel (z. B. Hallertau g.g.A.)</label>
+<label for="d">Gültig für (Tage)</label><input id="d" name="validDays" inputmode="numeric" value="${v("validDays", "14")}">
+<label for="p">Preisvorstellung in € pro kg (optional, sehen nur Sie)</label><input id="p" name="priceIdeaEurPerKg" inputmode="decimal" value="${v("priceIdeaEurPerKg")}">
+<button>Veröffentlichen</button></form>
+<p><a href="/p/${esc(token)}">Zurück</a></p>`,
 		"de",
 	);
 }

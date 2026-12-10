@@ -5,6 +5,7 @@ import type {
 	Farmer,
 	HopOffer,
 	OfferSource,
+	OfferStatus,
 	OutboxMessage,
 	PlatformEvent,
 	WhatsAppStatus,
@@ -29,13 +30,24 @@ export type OfferRow = {
 	harvest_year: number;
 	form: string;
 	price_idea_eur_per_kg: number | null;
-	status: "neu" | "angefragt" | "verkauft";
+	status: OfferStatus;
 	farmer_token: string | null;
 	created_at: string;
 	source: OfferSource;
 	farmer_id: string | null;
 	alpha_percent: number | null;
+	city: string | null;
+	organic: number | null;
+	origin_seal: number | null;
+	valid_until: string | null;
 };
+
+const optBool = (v: number | null) => (v === null ? undefined : v === 1);
+export const boolToInt = (v: boolean | undefined) => (v === undefined ? null : v ? 1 : 0);
+
+/** Open = buyers can bid and the grower can accept */
+export const isOpen = (o: Pick<OfferRow, "status">) =>
+	o.status === "neu" || o.status === "angefragt";
 
 export const toOffer = (r: OfferRow): HopOffer => ({
 	id: r.id,
@@ -47,6 +59,10 @@ export const toOffer = (r: OfferRow): HopOffer => ({
 	harvestYear: r.harvest_year,
 	form: r.form,
 	alphaPercent: opt(r.alpha_percent),
+	city: opt(r.city),
+	organic: optBool(r.organic),
+	originSeal: optBool(r.origin_seal),
+	validUntil: opt(r.valid_until),
 	priceIdeaEurPerKg: opt(r.price_idea_eur_per_kg),
 	status: r.status,
 	source: r.source,
@@ -57,8 +73,8 @@ export const toOffer = (r: OfferRow): HopOffer => ({
 export async function insertOffer(r: OfferRow): Promise<void> {
 	await db()
 		.prepare(
-			`INSERT INTO offers (id, farmer_name, farmer_phone, region, variety, quantity_kg, harvest_year, form, price_idea_eur_per_kg, status, farmer_token, created_at, source, farmer_id, alpha_percent)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			`INSERT INTO offers (id, farmer_name, farmer_phone, region, variety, quantity_kg, harvest_year, form, price_idea_eur_per_kg, status, farmer_token, created_at, source, farmer_id, alpha_percent, city, organic, origin_seal, valid_until)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		)
 		.bind(
 			r.id,
@@ -76,8 +92,23 @@ export async function insertOffer(r: OfferRow): Promise<void> {
 			r.source,
 			r.farmer_id,
 			r.alpha_percent,
+			r.city,
+			r.organic,
+			r.origin_seal,
+			r.valid_until,
 		)
 		.run();
+}
+
+/** Offers past valid_until close. Runs daily (cron) and before every request, so the status is never stale */
+export async function expireDueOffers(now = nowIso()): Promise<number> {
+	const r = await db()
+		.prepare(
+			"UPDATE offers SET status = 'abgelaufen' WHERE status IN ('neu', 'angefragt') AND valid_until IS NOT NULL AND valid_until <= ?",
+		)
+		.bind(now)
+		.run();
+	return r.meta.changes ?? 0;
 }
 
 export const getOffer = (id: string) =>
@@ -284,11 +315,13 @@ export type FarmerRow = {
 	connect_code: string | null;
 	last_inbound_at: string | null;
 	created_at: string;
+	city?: string | null;
 };
 
 export const toFarmer = (r: FarmerRow): Farmer => ({
 	id: r.id,
 	name: opt(r.name),
+	city: opt(r.city ?? null),
 	phone: r.phone,
 	whatsappStatus: r.whatsapp_status,
 	lastInboundAt: opt(r.last_inbound_at),
@@ -342,7 +375,10 @@ export async function upsertFarmer(phone: string, name?: string): Promise<Farmer
 export async function updateFarmer(
 	id: string,
 	patch: Partial<
-		Pick<FarmerRow, "name" | "phone" | "whatsapp_status" | "connect_code" | "last_inbound_at">
+		Pick<
+			FarmerRow,
+			"name" | "phone" | "whatsapp_status" | "connect_code" | "last_inbound_at" | "city"
+		>
 	>,
 ): Promise<void> {
 	const keys = Object.keys(patch) as (keyof typeof patch)[];

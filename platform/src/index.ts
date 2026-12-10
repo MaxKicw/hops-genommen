@@ -1,10 +1,12 @@
-import type { Buyer, BuyerType } from "../../shared/types.ts";
+import type { Buyer, BuyerType, OfferSource } from "../../shared/types.ts";
 import { breweriesNear, breweryAsBuyer, breweryById } from "./brewerydb.ts";
 import { handleInbound, handleStatuses } from "./chat.ts";
 import { connectForm, connectSubmit } from "./connect.ts";
 import {
 	type BuyerRow,
+	type OfferRow,
 	db,
+	expireDueOffers,
 	getBuyers,
 	getFarmer,
 	getMatchByToken,
@@ -12,6 +14,7 @@ import {
 	getOffer,
 	getOfferByToken,
 	insertEvent,
+	isOpen,
 	listEvents,
 	listFarmers,
 	listOffers,
@@ -26,8 +29,14 @@ import {
 } from "./db.ts";
 import { env } from "./env.ts";
 import {
+	COMMISSION_RATE,
 	InputError,
+	type LifecycleResult,
+	type OfferInput,
 	acceptBid,
+	extendOffer,
+	relistOffer,
+	withdrawOffer,
 	acceptBidForPhone,
 	bidsOverview,
 	createOffer,
@@ -38,7 +47,7 @@ import {
 import { regionCoords } from "./matching.ts";
 import { notifyGrower } from "./messenger.ts";
 import { readConfig } from "./notify.ts";
-import { bidPage, confirmPage, farmerPage } from "./pages.ts";
+import { type Award, bidPage, confirmPage, farmerPage, newOfferPage } from "./pages.ts";
 import { normalizePhone } from "./phone.ts";
 import { parseWebhook, verifySignature } from "./whatsapp.ts";
 
@@ -94,8 +103,12 @@ const toBool = (v: unknown) => {
 	return undefined;
 };
 
-async function postOffer(req: Request, origin: string): Promise<Response> {
-	const b = await readBody(req);
+type OfferCheck =
+	| { ok: true; input: OfferInput }
+	| { ok: false; status: number; body: Record<string, unknown> };
+
+/** Same rules for the API (phone agent, dashboard) and the grower's web form */
+function checkOffer(b: Record<string, unknown> | null, source: OfferSource): OfferCheck {
 	const required = [
 		"farmerName",
 		"farmerPhone",
@@ -105,19 +118,18 @@ async function postOffer(req: Request, origin: string): Promise<Response> {
 		"harvestYear",
 	] as const;
 	const missing = required.filter((k) => b?.[k] === undefined || b?.[k] === null || b?.[k] === "");
-	if (!b || missing.length) {
-		await insertEvent({
-			type: "offer_rejected",
-			message: `missing ${missing.join(",")}; received ${JSON.stringify(b)?.slice(0, 500)}`,
-			delivery: "none",
-		});
-		return json({ error: "missing fields", missing }, 400);
-	}
+	if (!b || missing.length)
+		return { ok: false, status: 400, body: { error: "missing fields", missing } };
 
 	const quantityKg = toNumber(b.quantityKg);
 	const harvestYear = toNumber(b.harvestYear);
 	const priceIdea = toNumber(b.priceIdeaEurPerKg);
 	const alpha = toNumber(b.alphaPercent);
+	const validDays = toNumber(b.validDays);
+	const optBool = (v: unknown) =>
+		v === undefined || v === null || v === "" ? undefined : (toBool(v) ?? null);
+	const organic = optBool(b.organic);
+	const originSeal = optBool(b.originSeal);
 	// Only free quantity. Default: free, because the grower calls to sell. Only an explicit
 	// "under contract" from the agent stops the offer (selling it would breach the contract)
 	const uncontracted =
@@ -130,44 +142,63 @@ async function postOffer(req: Request, origin: string): Promise<Response> {
 			"harvestYear",
 		priceIdea !== undefined && !(priceIdea > 0) && "priceIdeaEurPerKg",
 		alpha !== undefined && !(alpha > 0 && alpha <= 25) && "alphaPercent",
+		validDays !== undefined &&
+			!(Number.isInteger(validDays) && validDays >= 1 && validDays <= 90) &&
+			"validDays",
+		organic === null && "organic",
+		originSeal === null && "originSeal",
 		uncontracted === undefined && "uncontracted",
 		!normalizePhone(text(b.farmerPhone)) && "farmerPhone",
 	].filter(Boolean);
-	if (invalid.length) {
-		await insertEvent({
-			type: "offer_rejected",
-			message: `invalid ${invalid.join(",")}; received ${JSON.stringify(b).slice(0, 500)}`,
-			delivery: "none",
-		});
-		return json({ error: "invalid fields", invalid }, 400);
-	}
+	if (invalid.length) return { ok: false, status: 400, body: { error: "invalid fields", invalid } };
 	if (!uncontracted)
-		return json(
-			{
+		return {
+			ok: false,
+			status: 422,
+			body: {
 				error: "not free",
 				text: "Für Hopfen, der schon im Vertrag ist, holen wir keine Gebote ein. Melden Sie sich gern, wenn Sie freie Ware haben.",
 			},
-			422,
-		);
+		};
 
-	const source = b.source === "phone" || b.source === "whatsapp" ? b.source : "api";
-	const r = await createOffer(
-		{
+	return {
+		ok: true,
+		input: {
 			farmerName: text(b.farmerName),
 			farmerPhone: text(b.farmerPhone),
 			region: text(b.region),
-			variety: text(b.variety),
+			city: text(b.city).trim() || undefined,
+			variety: text(b.variety).trim(),
 			quantityKg: quantityKg!,
 			harvestYear: harvestYear!,
 			form: text(b.form),
 			alphaPercent: alpha,
+			organic: organic ?? undefined,
+			originSeal: originSeal ?? undefined,
+			validDays,
 			priceIdeaEurPerKg: priceIdea,
 			source,
-			whatsappOptIn:
-				b.whatsappOptIn === true || b.whatsappOptIn === "true" || b.whatsappOptIn === "ja",
+			whatsappOptIn: toBool(b.whatsappOptIn) === true,
 		},
-		origin,
-	);
+	};
+}
+
+async function postOffer(req: Request, origin: string): Promise<Response> {
+	const b = await readBody(req);
+	const source: OfferSource =
+		b?.source === "phone" || b?.source === "whatsapp" || b?.source === "web" ? b.source : "api";
+	const c = checkOffer(b, source);
+	if (!c.ok) {
+		// Log rejected calls (e.g. a misconfigured Telnyx tool). 422 is a normal answer, not an error
+		if (c.status === 400)
+			await insertEvent({
+				type: "offer_rejected",
+				message: `${c.body.missing ? `missing ${(c.body.missing as string[]).join(",")}` : `invalid ${(c.body.invalid as string[]).join(",")}`}; received ${JSON.stringify(b)?.slice(0, 500)}`,
+				delivery: "none",
+			});
+		return json(c.body, c.status);
+	}
+	const r = await createOffer(c.input, origin);
 	return json(
 		{ ...r.offer, farmerUrl: r.farmerUrl, contacted: r.contacted, skipped: r.skipped },
 		201,
@@ -183,20 +214,36 @@ async function bid(req: Request, token: string, origin: string): Promise<Respons
 	const lang = m.country === "Germany" ? "de" : "en";
 	const wantsJson = (req.headers.get("accept") ?? "").includes("application/json");
 
-	// No more bids after acceptance
-	if (o.status === "verkauft" || m.status === "declined") {
+	// No more bids after acceptance, expiry or withdrawal
+	if (!isOpen(o) || m.status === "declined") {
+		const de = lang === "de";
 		const closed =
 			m.status === "accepted"
-				? lang === "de"
-					? "Ihr Gebot hat den Zuschlag bekommen. Die Kontaktdaten des Pflanzers haben Sie per Mail."
-					: "Your bid was accepted. You received the grower's contact details by email."
-				: lang === "de"
-					? "Dieses Angebot ist bereits vergeben."
-					: "This offer has already been sold.";
-		if (req.method === "GET") return html(bidPage(toOffer(o), toMatch(m), lang, closed, true));
-		return wantsJson
-			? json({ error: closed }, 409)
-			: html(bidPage(toOffer(o), toMatch(m), lang, closed, true), 409);
+				? de
+					? "Ihr Gebot hat den Zuschlag bekommen. Melden Sie sich direkt beim Hof."
+					: "Your bid was accepted. Please contact the farm directly."
+				: o.status === "verkauft" || m.status === "declined"
+					? de
+						? "Dieses Angebot ist bereits vergeben."
+						: "This offer has already been sold."
+					: de
+						? "Dieses Angebot ist nicht mehr verfügbar."
+						: "This offer is no longer available.";
+		// Only the winning buyer sees the farm's details and the commission
+		let award: Award | undefined;
+		if (m.status === "accepted" && m.bid_eur_per_kg !== null) {
+			const loc = de ? "de-DE" : "en-US";
+			const total = (m.bid_quantity_kg ?? o.quantity_kg) * m.bid_eur_per_kg;
+			const money = (n: number) => n.toLocaleString(loc, { style: "currency", currency: "EUR" });
+			award = {
+				farm: [o.farmer_name, o.city, o.farmer_phone].filter(Boolean).join(", "),
+				total: money(total),
+				commission: money(total * COMMISSION_RATE),
+			};
+		}
+		const page = bidPage(toOffer(o), toMatch(m), lang, closed, true, award);
+		if (req.method === "GET") return html(page);
+		return wantsJson ? json({ error: closed }, 409) : html(page, 409);
 	}
 
 	if (req.method === "GET") return html(bidPage(toOffer(o), toMatch(m), lang));
@@ -238,6 +285,8 @@ async function getBidsForPhone(req: Request): Promise<Response> {
 		offers: overview.map((r) => ({
 			offerId: r.offer.id,
 			farmerName: r.offer.farmer_name, // for the greeting at call start
+			city: r.offer.city ?? undefined, // the agent doesn't ask for the town again
+			status: r.offer.status,
 			text: r.text,
 			sold: r.sold,
 			bestMatchId: r.best ? String(r.best.id) : undefined, // for the acceptBid tool call
@@ -407,6 +456,58 @@ async function buyersRoute(req: Request, url: URL, parts: string[]): Promise<Res
 	return json({ error: "not found" }, 404);
 }
 
+// ---------- Validity and the grower's web form ----------
+
+function lifecycle(o: OfferRow, action: string): Promise<LifecycleResult> {
+	return action === "extend"
+		? extendOffer(o)
+		: action === "withdraw"
+			? withdrawOffer(o)
+			: relistOffer(o);
+}
+
+/** /p/:token/new: the grower posts another offer. Name, phone, region and town come from the profile */
+async function newOfferForm(
+	req: Request,
+	o: OfferRow,
+	token: string,
+	origin: string,
+): Promise<Response> {
+	const farmer = o.farmer_id ? await getFarmer(o.farmer_id) : null;
+	const profile = {
+		name: farmer?.name ?? o.farmer_name,
+		region: o.region,
+		city: farmer?.city ?? o.city ?? undefined,
+	};
+	if (req.method === "GET") return html(newOfferPage(token, profile));
+	if (req.method !== "POST") return json({ error: "not found" }, 404);
+
+	const b = (await readBody(req)) ?? {};
+	const c = checkOffer(
+		{
+			...b,
+			farmerName: profile.name,
+			farmerPhone: o.farmer_phone,
+			region: profile.region,
+			city: profile.city,
+			organic: b.organic ? "ja" : "nein",
+			originSeal: b.originSeal ? "ja" : "nein",
+		},
+		"web",
+	);
+	const values = Object.fromEntries(Object.entries(b).map(([k, v]) => [k, text(v)]));
+	if (!c.ok) {
+		const fields = [
+			...((c.body.missing as string[]) ?? []),
+			...((c.body.invalid as string[]) ?? []),
+		];
+		const msg = `Bitte prüfen: ${fields.join(", ")}`;
+		return html(newOfferPage(token, profile, msg, values), c.status);
+	}
+	const r = await createOffer(c.input, origin);
+	return Response.redirect(r.farmerUrl, 303);
+}
+
 // ---------- Router ----------
 
 async function route(req: Request): Promise<Response> {
@@ -441,6 +542,15 @@ async function route(req: Request): Promise<Response> {
 				return html(farmerPage(toOffer(o), matches, agentPhone, parts[1]), 404);
 			return html(confirmPage(toOffer(o), m, parts[1]));
 		}
+		if (["extend", "withdraw", "relist"].includes(parts[2] ?? "") && M === "POST") {
+			const r = await lifecycle(o, parts[2]!);
+			const fresh = (await getOffer(o.id))!;
+			return html(
+				farmerPage(toOffer(fresh), matches, agentPhone, parts[1], r.text),
+				r.ok ? 200 : r.status,
+			);
+		}
+		if (parts[2] === "new") return newOfferForm(req, o, parts[1], origin);
 		if (parts[2] === "accept" && M === "POST") {
 			const b = await readBody(req);
 			const r = await acceptBid(o, text(b?.matchId), origin);
@@ -491,6 +601,11 @@ async function route(req: Request): Promise<Response> {
 		if (action === "matches" && M === "GET") return json((await getMatches(o.id)).map(toMatch));
 		// Request again, e.g. after adding buyers. Nobody is asked twice
 		if (action === "request-bids" && M === "POST") return json(await requestBids(o, origin));
+		// Validity: +14 days, withdraw, relist (dashboard; the grower uses /p/:token/...)
+		if (["extend", "withdraw", "relist"].includes(action ?? "") && M === "POST") {
+			const r = await lifecycle(o, action!);
+			return json({ text: r.text, offer: toOffer((await getOffer(o.id))!) }, r.ok ? 200 : r.status);
+		}
 	}
 
 	// Voice agent: read and accept bids
@@ -541,11 +656,23 @@ async function route(req: Request): Promise<Response> {
 export default {
 	async fetch(req): Promise<Response> {
 		try {
+			// Cheap, and keeps every page right even between cron runs
+			await expireDueOffers();
 			return await route(req);
 		} catch (e) {
 			if (e instanceof InputError) return json({ error: e.message }, 400);
 			console.error(e);
 			return json({ error: "server error" }, 500);
 		}
+	},
+	// Daily cron (cloudflare.config.ts): close offers past valid_until
+	async scheduled(): Promise<void> {
+		const n = await expireDueOffers();
+		if (n)
+			await insertEvent({
+				type: "offers_expired",
+				message: `${n} Angebote abgelaufen`,
+				delivery: "none",
+			});
 	},
 } satisfies ExportedHandler;

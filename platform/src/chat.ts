@@ -248,11 +248,7 @@ async function askNext(farmer: FarmerRow, d: Draft, hint?: string): Promise<void
 		);
 	if (!d.quantityKg)
 		return ask("quantity", "Wie viel ist es? (z. B. „2 Tonnen“, „500 kg“ oder „4 Zentner“)");
-	if (!d.harvestYear)
-		return ask(
-			"year",
-			"Aus welchem Erntejahr? (Ein künftiges Jahr geht auch, dann fragen wir nach einem Abnahmevertrag.)",
-		);
+	if (!d.harvestYear) return ask("year", "Aus welchem Erntejahr?");
 	if (!d.form) return ask("form", "In welcher Form?", FORM_BUTTONS);
 	if (!d.region)
 		return ask("region", "Aus welchem Anbaugebiet? (z. B. Hallertau, Spalt, Tettnang)");
