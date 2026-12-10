@@ -70,7 +70,7 @@ export type BuyerMatch = {
 export type OutboxMessage = {
 	id: number;
 	offerId?: string;
-	channel: "sms" | "email" | "whatsapp";
+	channel: "sms" | "email" | "whatsapp" | "call";
 	to: string;
 	subject?: string;
 	body: string;

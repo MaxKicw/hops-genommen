@@ -341,3 +341,73 @@ describe("Öffentliche Angebotsliste für die Startseite", () => {
 		expect(html).toContain("/public/offers");
 	});
 });
+
+describe("Gebot direkt von der Startseite", () => {
+	const bidOn = (id: string, body: Record<string, unknown>) =>
+		exports.default.fetch(`${BASE}/public/offers/${id}/bids`, {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify(body),
+		});
+	const publicId = async (variety: string) =>
+		(
+			(await (await exports.default.fetch(`${BASE}/public/offers`)).json()) as {
+				id: string;
+				variety: string;
+			}[]
+		).find((o) => o.variety === variety)!.id;
+
+	it("nimmt ein Gebot an, legt den Käufer an und benachrichtigt den Hof", async () => {
+		const offer = await newOffer({ variety: "Polaris" });
+		const id = await publicId("Polaris");
+		expect(id).toBe(offer.id);
+		const res = await bidOn(id, {
+			name: "Brauerei Test",
+			email: "Test-Brauerei@example.org",
+			type: "brauerei",
+			bidEurPerKg: 6.5,
+			bidQuantityKg: 500,
+		});
+		expect(res.status).toBe(201);
+		const out = (await res.json()) as { bidUrl: string; bid: BuyerMatch };
+		expect(out.bidUrl).toMatch(/\/b\/[\w-]+$/);
+		expect(out.bid.bidEurPerKg).toBe(6.5);
+		const msgs = await env.DB.prepare("SELECT channel, body FROM messages WHERE offer_id = ?")
+			.bind(id)
+			.all<{ channel: string; body: string }>();
+		expect(msgs.results.some((m) => m.channel === "sms" && m.body.includes("Brauerei Test"))).toBe(
+			true,
+		);
+		const calls = msgs.results.filter((m) => m.channel === "call");
+		const { callAllowed } = await import("../src/flow.ts");
+		expect(calls.length).toBe(callAllowed() ? 1 : 0);
+	});
+
+	it("lässt dieselbe E-Mail nicht ein zweites Mal bieten (Änderung nur über den Link)", async () => {
+		await newOffer({ variety: "Hallertauer Magnum" });
+		const id = await publicId("Hallertauer Magnum");
+		const body = { name: "Händler X", email: "x@example.org", bidEurPerKg: 5 };
+		expect((await bidOn(id, body)).status).toBe(201);
+		expect((await bidOn(id, { ...body, bidEurPerKg: 0.1 })).status).toBe(409);
+	});
+
+	it("prüft Name, E-Mail, Preis und Menge", async () => {
+		await newOffer({ variety: "Hersbrucker Spät" });
+		const id = await publicId("Hersbrucker Spät");
+		const res = await bidOn(id, {
+			name: "",
+			email: "kaputt",
+			bidEurPerKg: -1,
+			bidQuantityKg: 999999,
+		});
+		expect(res.status).toBe(400);
+		expect(((await res.json()) as { error: string }).error).toContain("E-Mail");
+	});
+
+	it("ruft nachts nicht an", async () => {
+		const { callAllowed } = await import("../src/flow.ts");
+		expect(callAllowed(new Date("2026-12-10T22:30:00Z"))).toBe(false); // 23:30 Berlin
+		expect(callAllowed(new Date("2026-12-10T09:00:00Z"))).toBe(true); // 10:00 Berlin
+		expect(callAllowed(new Date("2026-07-10T18:30:00Z"))).toBe(false); // 20:30 Berlin, summer time
+	});
+});

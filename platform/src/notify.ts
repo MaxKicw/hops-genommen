@@ -23,7 +23,7 @@ export function readConfig(): NotifyConfig {
 type Outgoing = { offerId?: string; to: string; subject?: string; body: string };
 
 async function deliver(
-	channel: "sms" | "email",
+	channel: "sms" | "email" | "call",
 	m: Outgoing,
 	send: (() => Promise<Response>) | undefined,
 ): Promise<"sent" | "dry-run" | "failed"> {
@@ -47,6 +47,35 @@ async function deliver(
 		await logOutbox({ ...m, channel, status: "failed", error: String(e) });
 	}
 	return "failed";
+}
+
+export const AGENT_ASSISTANT_ID = "assistant-36eb4dae-f256-433c-bfe9-5b6822ad47c0";
+
+/** The phone agent calls the grower back, e.g. about a new bid. Without key and connection: dry run.
+ *  The assistant gets the reason as dynamic variables and starts with it (see agent/PROMPT.md). */
+export function callGrower(m: Outgoing & { vars: Record<string, string> }) {
+	const { telnyxApiKey, agentPhone } = readConfig();
+	const connection = (env as unknown as Record<string, string | undefined>).CALL_CONNECTION_ID;
+	const send =
+		telnyxApiKey && connection
+			? () =>
+					fetch(`https://api.telnyx.com/v2/texml/ai_calls/${encodeURIComponent(connection)}`, {
+						method: "POST",
+						headers: {
+							authorization: `Bearer ${telnyxApiKey}`,
+							"content-type": "application/json",
+						},
+						body: JSON.stringify({
+							From: agentPhone.replace(/[^+\d]/g, ""),
+							To: m.to,
+							AIAssistantId: AGENT_ASSISTANT_ID,
+							AIAssistantDynamicVariables: m.vars,
+							Timeout: 30,
+							TimeLimit: 600,
+						}),
+					})
+			: undefined;
+	return deliver("call", m, send);
 }
 
 export function sendSms(m: Outgoing) {

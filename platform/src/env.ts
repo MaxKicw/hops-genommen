@@ -9,6 +9,8 @@ export interface AppEnv extends Env {
 	WA_APP_SECRET?: string; // prüft die Signatur eingehender Webhooks
 	WA_VERIFY_TOKEN?: string; // Webhook-Verifizierung bei Meta
 	WA_ALLOW_UNSIGNED?: string; // nur für Tests: "1" erlaubt Webhooks ohne Signatur
+	TELNYX_API_KEY?: string; // SMS und Rückruf über Telnyx
+	CALL_CONNECTION_ID?: string; // TeXML-Verbindung der Agent-Nummer; ohne sie läuft der Rückruf als dry run
 }
 
 export const env = baseEnv as AppEnv;

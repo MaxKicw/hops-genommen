@@ -510,6 +510,85 @@ async function newOfferForm(
 	return Response.redirect(r.farmerUrl, 303);
 }
 
+// ---------- Bid from the public page ----------
+
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+/** A buyer bids straight from "/": known by email, otherwise added to the registry (source "web").
+ *  First bid only: changes go through the personal link we hand back, so nobody can overwrite
+ *  someone else's bid just by knowing their email. */
+async function publicBid(req: Request, offerId: string, origin: string): Promise<Response> {
+	const o = await getOffer(offerId);
+	if (!o) return json({ error: "Angebot nicht gefunden." }, 404);
+	if (!isOpen(o)) return json({ error: "Dieses Angebot ist nicht mehr verfügbar." }, 409);
+	const b = (await readBody(req)) ?? {};
+	const name = text(b.name).trim().slice(0, 120);
+	const email = text(b.email).trim().toLowerCase().slice(0, 200);
+	const type = BUYER_TYPES.includes(b.type as BuyerType) ? (b.type as BuyerType) : "brauerei";
+	const price = toNumber(b.bidEurPerKg);
+	const qty = toNumber(b.bidQuantityKg) ?? o.quantity_kg;
+	const note = text(b.bidNote).trim().slice(0, 500) || null;
+	const missing = [
+		!name && "Name",
+		!(email && EMAIL.test(email)) && "E-Mail",
+		!(price! > 0 && price! < 1000) && "Preis",
+		!(qty > 0 && qty <= o.quantity_kg) && "Menge",
+	].filter(Boolean);
+	if (missing.length) return json({ error: `Bitte prüfen: ${missing.join(", ")}` }, 400);
+
+	let buyerRow = await db()
+		.prepare("SELECT * FROM buyers WHERE lower(email) = ? ORDER BY created_at LIMIT 1")
+		.bind(email)
+		.first<BuyerRow>();
+	if (!buyerRow) {
+		const id = crypto.randomUUID();
+		await db()
+			.prepare(
+				"INSERT INTO buyers (id, name, type, email, source, created_at) VALUES (?, ?, ?, ?, 'web', ?)",
+			)
+			.bind(id, name, type, email, nowIso())
+			.run();
+		buyerRow = (await db()
+			.prepare("SELECT * FROM buyers WHERE id = ?")
+			.bind(id)
+			.first<BuyerRow>())!;
+	}
+	const buyer = toBuyer(buyerRow);
+
+	let m = (await getMatches(o.id)).find((x) => x.buyer_id === buyer.id);
+	if (m?.bid_at)
+		return json(
+			{
+				error: "Sie haben schon geboten. Ändern können Sie Ihr Gebot über Ihren persönlichen Link.",
+			},
+			409,
+		);
+	if (!m) {
+		const ts = nowIso();
+		await db()
+			.prepare(
+				`INSERT INTO matches (offer_id, buyer_id, buyer_name, buyer_type, country, channel, contact, reason, status, token, created_at, updated_at)
+				 VALUES (?, ?, ?, ?, ?, 'email', ?, 'Gebot über den Marktplatz', 'contacted', ?, ?, ?)`,
+			)
+			.bind(
+				o.id,
+				buyer.id,
+				buyer.name,
+				buyer.type,
+				buyer.country,
+				email,
+				crypto.randomUUID(),
+				ts,
+				ts,
+			)
+			.run();
+		m = (await getMatches(o.id)).find((x) => x.buyer_id === buyer.id)!;
+	}
+	const updated = await placeBid(m, o, { price: price!, qty, note }, origin);
+	await insertEvent({ type: "public_bid", offerId: o.id, matchId: updated.id, delivery: "none" });
+	return json({ ok: true, bidUrl: `${origin}/b/${m.token}`, bid: toMatch(updated) }, 201);
+}
+
 // ---------- Router ----------
 
 async function route(req: Request): Promise<Response> {
@@ -528,6 +607,7 @@ async function route(req: Request): Promise<Response> {
 	if (pathname === "/public/offers" && M === "GET")
 		return json(
 			(await listOffers()).filter(isOpen).map((o) => ({
+				id: o.id,
 				variety: o.variety,
 				region: o.region,
 				city: o.city ?? undefined,
@@ -542,6 +622,14 @@ async function route(req: Request): Promise<Response> {
 				createdAt: o.created_at,
 			})),
 		);
+	if (
+		parts[0] === "public" &&
+		parts[1] === "offers" &&
+		parts[2] &&
+		parts[3] === "bids" &&
+		M === "POST"
+	)
+		return publicBid(req, parts[2], origin);
 	if (pathname === "/connect" && M === "GET") return connectForm();
 	if (pathname === "/connect" && M === "POST") return connectSubmit(req);
 	if (pathname === "/whatsapp/webhook" && M === "GET") return verifyWebhook(url);

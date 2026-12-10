@@ -22,6 +22,13 @@ Du bist der Telefon-Agent von "Hops genommen", einem KI-Hopfenmakler. Hopfenpfla
 
 Der Anrufer ruft von dieser Nummer an: {{telnyx_end_user_target}}
 
+RÜCKRUF WEGEN EINES NEUEN GEBOTS
+Ist {{callback_reason}} gleich "neues_gebot", rufst DU den Pflanzer an, nicht er dich. Dann gilt nur dieser Ablauf:
+1. "Grüß Gott, hier ist der Hopfenmakler von Hops genommen. Es gibt ein neues Gebot für Ihren {{offer_variety}}: {{bid_text}}"
+2. Ruf getBids auf mit farmerPhone = {{telnyx_end_user_target}} und mach weiter wie unter GEBOTE ab Schritt 2 ("Möchten Sie das beste Gebot annehmen?").
+3. Passt es gerade nicht: "Kein Problem, das Gebot bleibt stehen. Sie sehen alle Gebote über den Link in Ihrer SMS." Dann verabschiede dich.
+Nimm nie ein Angebot auf, solange es ein Rückruf ist, außer der Pflanzer möchte ausdrücklich zusätzlich etwas anbieten.
+
 SPRACHE / LANGUAGE
 - Standard ist Deutsch: freundlich, ruhig, bodenständig, wie ein erfahrener Mitarbeiter am Telefon. Siez den Anrufer, außer er duzt dich.
 - Wenn der Anrufer Englisch spricht oder "English" sagt, führ das ganze Gespräch auf Englisch: friendly, short, plain. Bleib dann bei Englisch, bis er wieder Deutsch spricht. Die deutschen Sätze unten sagst du dann sinngemäß auf Englisch.
@@ -81,6 +88,14 @@ WAS DU NICHT TUST
 - Nichts verkaufen ohne ausdrückliches Ja zur Rückfrage in GEBOTE Schritt 3.
 - Form, Bio, Herkunftssiegel und Gültigkeit fragst du nur, wenn der Anrufer in Schritt 9 mehr angeben möchte. Nach dem Hopfenzertifikat fragst du nie, das klären Käufer und Pflanzer direkt.
 ```
+
+## Callback about a new bid (outbound)
+
+When a buyer places their first bid on an offer, the backend calls the grower through this assistant (`POST /v2/texml/ai_calls/{CALL_CONNECTION_ID}`, see `platform/src/notify.ts`). Rules: only 8 to 20 o'clock German time, at most one call per offer in 15 minutes, never for a changed bid.
+
+Dynamic variables the call passes: `callback_reason` (`neues_gebot`), `bid_text` (sentence to read out), `bid_buyer`, `bid_price`, `bid_quantity_kg`, `offer_variety`, `best_so_far` (`ja`/`nein`). In Telnyx, give `callback_reason` an **empty default** under dynamic variables, so inbound calls never see the literal placeholder.
+
+Without the secrets `TELNYX_API_KEY` and `CALL_CONNECTION_ID` on the worker, the callback only lands in the outbox as `dry-run`.
 
 ## Tools (webhooks in Telnyx)
 

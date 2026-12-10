@@ -21,7 +21,7 @@ import {
 } from "./db.ts";
 import { rankBuyers, typeLabel } from "./matching.ts";
 import { notifyGrower } from "./messenger.ts";
-import { sendMail } from "./notify.ts";
+import { callGrower, sendMail } from "./notify.ts";
 import { eur } from "./pages.ts";
 import { normalizePhone } from "./phone.ts";
 
@@ -228,6 +228,20 @@ export async function requestBids(offerRow: OfferRow, origin: string) {
 
 // ---------- 3. Collect ----------
 
+/** Nobody gets a call about a bid at night: 8 to 20 o'clock German time */
+export function callAllowed(now = new Date()): boolean {
+	const h = Number(
+		new Intl.DateTimeFormat("en-GB", {
+			hour: "2-digit",
+			hourCycle: "h23",
+			timeZone: "Europe/Berlin",
+		})
+			.formatToParts(now)
+			.find((p) => p.type === "hour")!.value,
+	);
+	return h >= 8 && h < 20;
+}
+
 export async function placeBid(
 	m: MatchRow,
 	o: OfferRow,
@@ -260,6 +274,31 @@ export async function placeBid(
 			{ id: "bids", title: "Alle Gebote" },
 		],
 	});
+	// The agent calls the grower about a buyer's first bid (not about changes), only in the daytime
+	// Several bids in a row lead to one call, not one each: at most one call per offer in 15 minutes
+	const recentCall = await db()
+		.prepare(
+			"SELECT 1 FROM messages WHERE offer_id = ? AND channel = 'call' AND created_at > ? LIMIT 1",
+		)
+		.bind(o.id, new Date(Date.now() - 15 * 60_000).toISOString())
+		.first();
+	if (!m.bid_at && !recentCall && callAllowed()) {
+		const text = `${m.buyer_name} bietet ${eur(bid.price)} für ${qty} kg ${o.variety}.`;
+		await callGrower({
+			offerId: o.id,
+			to: o.farmer_phone,
+			body: `Rückruf zum neuen Gebot: ${text}`,
+			vars: {
+				callback_reason: "neues_gebot",
+				bid_text: text,
+				bid_buyer: m.buyer_name,
+				bid_price: eur(bid.price),
+				bid_quantity_kg: String(bid.qty),
+				offer_variety: o.variety,
+				best_so_far: isBest ? "ja" : "nein",
+			},
+		});
+	}
 	return {
 		...m,
 		status: "replied",
