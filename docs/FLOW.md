@@ -28,12 +28,29 @@
 | Variety | yes | Perle, Herkules, Hallertauer Tradition | Drives which buyers fit |
 | Quantity | yes | 2,000 kg | Store in kg. 1 Zentner = 50 kg |
 | Harvest year | yes | 2026 | **A future year makes it a contract request** instead of spot |
-| **Quantity is free** | **yes** | "Ist die Menge frei, also nicht schon im Vertrag?" | **"No" → no offer.** Selling contracted hops would make the grower breach the contract. The agent says so politely |
+| **Not yet sold** | **yes** | See "The free-quantity question" below | Only hops that are not promised to anyone. Selling contracted hops would make the grower breach the contract |
 | Alpha acid % | no | 7.5 % | Most important quality value, drives the price for bitter varieties. Ask "Kennen Sie den Alphawert?", don't push |
 | Form | no | Rohhopfen | **Don't ask.** Growers deliver dried raw hops, pellets/extract are made by processors. Default "Rohhopfen" [Assumption, check in BizDev calls] |
 | Price idea | no | 3.00 €/kg | **Visible to the grower only**, never to buyers |
 
 The agent repeats everything and asks "Stimmt das so?" before it creates the offer.
+
+#### The free-quantity question
+
+Ask about **one concrete fact**, with the quantity the grower just named. No jargon like "frei" on its own: growers may read it as "available now" or "not yet delivered".
+
+> **„Haben Sie diese 2.000 Kilo schon jemandem zugesagt, zum Beispiel über einen Vorvertrag mit Ihrem Händler oder der HVG?“**
+
+For a future harvest year: „Haben Sie für die Ernte 2028 schon einen Vertrag über diese Menge?“
+
+| Grower says | Agent does | `uncontracted` |
+|---|---|---|
+| „Nein“, „Das ist Freihopfen“, „Das ist übrig“ | Continue | `true` |
+| „Ja“, „Die gehen an die HVG“ | Explain we only collect bids for hops without a buyer, offer to call again with free hops. No offer | `false` (backend answers `422` with a text to read out) |
+| „Teils“, „Die Hälfte“ | Ask: „Wie viel davon ist noch nicht zugesagt?“ Use **that** quantity | `true`, with the free quantity |
+| „Weiß ich nicht genau“ | Ask once: „Steht diese Menge in einem Vertrag?“ Still unclear → no offer, ask to call back | – |
+
+Careful: the question is phrased negatively for the grower, so **"Nein" means `uncontracted: true`**. The agent maps the meaning, never the literal yes/no.
 
 **Not asked on purpose:** certification (legally required for marketing; the award email asks the buyer to check the certificate), organic (later). Every extra question makes the call longer and adds mishearing risk.
 
