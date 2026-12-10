@@ -4,11 +4,12 @@
 - **Nummer:** +49 89 41629441 (Telnyx-ID `3099618097183589706`)
 - **Zugeordnet an:** TeXML-App `3111779911665190490` des AI Assistants
 - **Assistant:** `hopps-hopfenmakler` (`assistant-36eb4dae-f256-433c-bfe9-5b6822ad47c0`), Modell Kimi-K2.6, Stimme Viktoria (de-DE)
+- **Transcription:** `deepgram/flux`, Sprache Deutsch, Keyterm Boost: Hallertau, Perle, Herkules, Hallertauer Tradition, Mandarina Bavaria, Zentner, Dolden, Pellets, Hopfen, Spalt, Tettnang, Hersbruck
+- **Prompt:** fragt Namen nach, lässt notfalls buchstabieren, bleibt nicht hängen; 1 Zentner = 50 kg
 
 ## Offen
-- Transcription im Portal auf Deutsch stellen (steht auf `en`)
-- Aufzeichnung aus oder Ansage am Anfang
-- Webhook-Tool `createOffer` ans Backend, sobald es eine URL gibt
+- Aufzeichnung aus oder Ansage am Anfang (aktuell an, mp3)
+- Webhook-Tool `createOffer` im Portal anlegen (URL siehe Backend unten), dann im Prompt nach der Bestätigung aufrufen lassen
 
 ## Nummer zurück an Walkahead
 Die Nummer ist von Walkahead geliehen, nicht freigeben, nicht kündigen.
