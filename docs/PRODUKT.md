@@ -111,77 +111,107 @@ Markierungen: **[Quelle n]** = Beleg am Ende, meist Fachpresse oder Verband, als
 |---|---|---|
 | Pflanzer → uns | **Anruf** (Telnyx) | App, Web-Formular, Chat |
 | Uns → Pflanzer | **SMS**: Bestätigung, später das beste Gebot | KI-Rückruf |
-| Uns → Abnehmer | **E-Mail** mit Link zur Gebotsseite (Deutsch für Händler, Englisch für Brauereien und Marktplätze) | Eigener Marktplatz |
+| Uns → Abnehmer | **E-Mail** mit Link zur Gebotsseite (Deutsch für deutsche Abnehmer, Englisch fürs Ausland) | Eigener Marktplatz |
 | Abnehmer → uns | **Gebotsformular** auf der Angebotsseite: Preis/kg, Menge, Form | Login, Chat, Verhandlung |
 | Intern | **Dashboard**: Angebote, Anfragen, Gebote, Freigabe | Rollen, Filter, Reports |
 
 **Chat-Interface?** Nein. Es löst kein Problem, das Anruf plus SMS nicht lösen. **WhatsApp-Sprachnachricht** ist der logische zweite Eingangskanal, mit derselben Pipeline, aber erst nach Test A2.
 
-## 6. Requirements für die Plattform
+## 6. Requirements und Minimal-Interface
 
-### Funktional (MoSCoW für 4 h)
+Stand: Das Backend für den ganzen Ablauf ist gebaut und getestet (`platform/`, 15 Tests). Was fehlt, steht in der Spalte „Stand“ und in `platform/README.md`.
 
-| ID | Requirement | Prio |
-|---|---|---|
-| FR-01 | Der Voice-Agent erfasst Name, Rückrufnummer, Region, Sorte, Menge (kg), Erntejahr (auch künftige Jahre), Form und optional eine Preisvorstellung. Er bestätigt alles mündlich und legt das Angebot per `POST /offers` an | Must |
-| FR-02 | Nach dem Anlegen bekommt der Pflanzer innerhalb von 1 Minute eine SMS mit Zusammenfassung und Link | Must |
-| FR-03 | Das System wählt 3–5 Abnehmer aus einer **eigenen Liste** (Händler, HVG, Marktplatz, Craft-Brauereien) und begründet jede Wahl in einem Satz (Gemini) | Must |
-| FR-04 | Ein Mensch gibt die Anfragen im Dashboard frei, bevor Mails rausgehen | Must |
-| FR-05 | Jeder Abnehmer bekommt eine Mail mit eigenem Link zur Angebotsseite. In der Demo **nur Test-Adressen** | Must |
-| FR-06 | Auf der Angebotsseite gibt der Abnehmer ein Gebot ab (€/kg, Menge, Form). Ohne Login | Must |
-| FR-07 | Das Dashboard zeigt Angebote, Anfragen und Gebote und aktualisiert sich ohne Reload | Must |
-| FR-08 | Bei einem neuen Gebot bekommt der Pflanzer eine SMS: „Neues Gebot: X €/kg von [Typ des Abnehmers]“ | Should |
-| FR-09 | Der Marktplatz-Connector „listet“ das Angebot und gibt eine Listing-URL zurück | Mock |
-| FR-10 | Craft-Brauereien aus der Open Brewery DB als zusätzliche Abnehmer, nur für Aroma- und Spezialsorten | Could |
-| FR-11 | Angebote mit künftigem Erntejahr erscheinen als „Vertragsanfrage“ (Option C) | Could, nur Label |
-| – | Pflanzer nimmt ein Gebot per SMS oder Anruf an, Abwicklung, Zertifikat, Zahlung | Won't (MVP) |
+### Ablauf in einem Bild
+
+```
+Pflanzer ☎️ ── createOffer ──▶ Plattform ── schlägt 3–5 Abnehmer aus der Kartei vor
+    ▲  ▲                          │
+    │  └── SMS: „Wir haben …“ ◀───┤
+    │                             ▼
+    │                   Makler gibt im Dashboard frei
+    │                             │
+    │                             ▼
+    │                   Mail mit Gebotslink ──▶ Abnehmer gibt Gebot ab (/b/:token)
+    │                                                     │
+    └── SMS: „Neues Gebot: 3,40 €/kg …“ ◀─────────────────┘
+        + Handy-Seite /p/:token  ·  oder anrufen: Agent liest per getBids vor
+```
+
+### Minimal-Interface: was jede Seite sieht
+
+| Wer | Interface | Muss können | Bewusst nicht |
+|---|---|---|---|
+| **Pflanzer** | **Telefon** (Agent) | Angebot melden, alles bestätigt bekommen. Später anrufen und fragen „Gibt es schon Gebote?“ | App, Login, Formulare |
+| **Pflanzer** | **SMS** | Bestätigung mit Link. Eine SMS pro neuem Gebot mit Preis, Menge, Abnehmer | Antworten per SMS (Later) |
+| **Pflanzer** | **Handy-Seite `/p/:token`** (Link aus der SMS) | Angebot sehen, alle Gebote sortiert, bestes oben markiert, Nummer zum Zurückrufen | Login, Gebot annehmen per Klick, Verhandeln |
+| **Abnehmer** | **Mail** mit eigenem Link | Worum es geht, ein Link | Anhänge, Konto |
+| **Abnehmer** | **Gebotsseite `/b/:token`** | Angebot sehen (ohne Telefonnummer, ohne Preisidee), Preis, Menge und Hinweis abgeben, Gebot ändern | Login, andere Gebote sehen |
+| **Makler (wir)** | **Dashboard** | Angebote, Vorschläge mit Begründung, „Freigeben“, Gebote live, Postausgang (SMS und Mails), Kartei pflegen, Brauereien im Umkreis übernehmen | Rollen, Reports |
+
+Warum die Preisidee für Abnehmer unsichtbar ist: Sonst bietet jeder genau diesen Preis, und der Pflanzer erfährt nie, ob mehr drin gewesen wäre.
+
+### Funktional
+
+| ID | Requirement | Prio | Stand |
+|---|---|---|---|
+| FR-01 | Agent erfasst Name, Region, Sorte, Menge (kg), Erntejahr (auch künftige), Form, optional Preisidee, bestätigt mündlich, ruft `createOffer` auf. Die Nummer wird auf +49… normalisiert | Must | Backend ✅, Tool im Telnyx-Portal offen |
+| FR-02 | Bestätigungs-SMS mit Zusammenfassung und Link zur Pflanzer-Seite | Must | ✅ (Trockenlauf ohne Key) |
+| FR-03 | **Kundenkartei**: Abnehmer mit Typ, Kontakt, Ort, Sorten und **Priorität A/B/C** anlegen und ändern | Must | ✅ API, Dashboard-Seite offen |
+| FR-04 | **Brauereien im Umkreis** der Region aus der Open Brewery DB anzeigen und mit einem Klick als C-Kunde in die Kartei übernehmen | Must | ✅ API |
+| FR-05 | Vorschlag von 3–5 Abnehmern: Priorität, dann Sorte, dann Entfernung, mit Begründung | Must | ✅ Regeln, Gemini optional |
+| FR-06 | Freigabe durch einen Menschen, erst dann Mails. Abnehmer ohne E-Mail werden gemeldet, nicht angeschrieben | Must | ✅ API, Button offen |
+| FR-07 | Mail mit eigenem Gebotslink. Deutsch für deutsche Abnehmer, sonst Englisch. In der Demo nur Test-Adressen | Must | ✅ (Trockenlauf ohne Key) |
+| FR-08 | Gebotsseite ohne Login: Preis, Menge, Hinweis, Gebot änderbar | Must | ✅ |
+| FR-09 | SMS an den Pflanzer bei jedem Gebot | Must | ✅ |
+| FR-10 | Pflanzer-Seite mit allen Geboten, bestes oben | Must | ✅ |
+| FR-11 | Agent liest Gebote am Telefon vor (`getBids` per Anrufernummer) | Should | ✅ Backend, Tool im Portal offen |
+| FR-12 | Postausgang: jede SMS und Mail sichtbar, auch im Trockenlauf | Should | ✅ API |
+| FR-13 | Künftiges Erntejahr = „Vertragsanfrage“ in Mail und Seiten | Could | ✅ |
+| FR-14 | Marktplatz-Listing (Lupulin Exchange) | Mock | offen |
+| – | Gebot annehmen per SMS oder Klick, Verträge, Zertifikat, Zahlung | Won't | – |
 
 ### Nicht-funktional
 
 | ID | Requirement |
 |---|---|
-| NFR-01 | Sprache für Pflanzer und Händler: Deutsch. Für Brauereien und Marktplätze: Englisch |
-| NFR-02 | Ende-zu-Ende vom aufgelegten Anruf bis zur Freigabe im Dashboard in unter 30 Sekunden (für die Live-Demo) |
-| NFR-03 | Keine echten Mails an echte Firmen. Keine Secrets im Repo (`.env`) |
-| NFR-04 | Telefonnummern von Pflanzern erscheinen nie auf der öffentlichen Angebotsseite |
-| NFR-05 | Dashboard auf dem Beamer lesbar: große Schrift, wenige Elemente |
-| NFR-06 | Jede KI-Begründung ist sichtbar. Keine unsichtbare Magie |
+| NFR-01 | Sprache für Pflanzer und deutsche Abnehmer: Deutsch. Für Abnehmer im Ausland: Englisch |
+| NFR-02 | Vom aufgelegten Anruf bis zum Vorschlag im Dashboard unter 30 Sekunden |
+| NFR-03 | Keine echten Mails an echte Firmen. Keine Secrets im Repo. Ohne Key Trockenlauf statt Fehler |
+| NFR-04 | Telefonnummer und Preisidee des Pflanzers nie auf der Gebotsseite |
+| NFR-05 | Handy-Seiten ohne Login und ohne JavaScript, lesbar auf kleinen Bildschirmen |
+| NFR-06 | Jede Auswahl hat eine sichtbare Begründung. Keine unsichtbare Magie |
 
-### Datenmodell: Änderungen an `shared/types.ts`
+### Datenmodell (umgesetzt)
 
-So wenig wie möglich:
-
-- `BuyerMatch` bekommt `id`, damit der Link auf der Angebotsseite ein Gebot zuordnen kann, und `buyerType: "haendler" | "genossenschaft" | "marktplatz" | "brauerei"`.
-- `BuyerMatch` bekommt optional `bidEurPerKg` und `bidQuantityKg`. Ist ein Gebot da, gilt `status: "replied"`.
-- `HopOffer` bekommt `status: "neu" | "freigegeben"`.
-
-Neue Tabellen gibt es nicht, die Felder kommen in `matches` und `offers`.
+`shared/types.ts`: `HopOffer` hat `status`. Neu sind `Buyer` (Kartei) und `OutboxMessage` (Postausgang). `BuyerMatch` hat jetzt `id`, `buyerId`, `buyerType` und die Gebotsfelder `bidEurPerKg`, `bidQuantityKg`, `bidNote`, `bidAt`. Die Status bleiben: `matched` = vorgeschlagen, `contacted` = angefragt, `replied` = Gebot da. Migration: `platform/migrations/0002_bids_and_buyers.sql`.
 
 ## 7. Story Map
 
-**Situation:** Ein Pflanzer hat nach der Ernte 2 t Perle über seine Vertragsmenge hinaus und will wissen, was er dafür bekommt.
+**Situation:** Ein Pflanzer hat 2 t Perle über seine Vertragsmenge hinaus und will wissen, was er dafür bekommt.
 **MVP-Frage:** Kommen wir live in unter 3 Minuten vom Anruf zu einem echten Gebot, das per SMS beim Pflanzer ankommt, und versteht die Jury, warum das besser ist als ein Anruf beim eigenen Händler?
 
 | | 1. Melden | 2. Bestätigen | 3. Abnehmer wählen | 4. Freigeben und anfragen | 5. Gebot bekommen |
 |---|---|---|---|---|---|
 | Wer | Pflanzer | Pflanzer | System | Makler (wir) | Abnehmer → Pflanzer |
-| **DEMO** | Ruft an, Agent fragt alles ab und bestätigt | SMS mit Zusammenfassung und Link | 3–5 Abnehmer aus der Liste mit Begründung | Klick auf „Freigeben“, Mails an Test-Adressen | Test-Händler gibt auf der Seite ein Gebot ab, Dashboard zeigt es live, Pflanzer bekommt SMS |
-| **MOCK** | – | – | Marktplatz-Listing (feste URL) | – | Zweites, vorbereitetes Gebot für den Vergleich („3,10 € vs. 2,60 €“) |
-| **LATER** | WhatsApp, Dialekt, Rückfragen | Korrektur per Anruf | Echte Händlerliste, Sortenwissen, Vertragsvorschau | Automatisch ohne Freigabe | Gebot annehmen, Zertifikat, Abwicklung |
+| **DEMO** | Ruft an, Agent fragt alles ab und bestätigt | SMS mit Zusammenfassung und Link | 3–5 Abnehmer aus der Kartei mit Begründung, inkl. Brauerei aus dem Umkreis | Klick auf „Freigeben“, Mails an Test-Adressen | Test-Abnehmer bietet auf der Gebotsseite, SMS an den Pflanzer, Pflanzer-Seite zeigt es. Zweiter Anruf: Agent liest das Gebot vor |
+| **MOCK** | – | – | Marktplatz-Listing (feste URL) | – | Zweites, vorbereitetes Gebot für den Vergleich |
+| **LATER** | WhatsApp, Dialekt, Rückfragen | Korrektur per Anruf | Gemini-Feinauswahl, Vertragsvorschau als eigenes Produkt | Automatisch ohne Freigabe | Gebot annehmen, Zertifikat, Abwicklung |
 | 💣 | A2 | – | A3 | – | A1, A3 |
 
 ## 8. Aufteilung für 6 Leute × 4 Stunden
 
-| Wer | Baut | Fertig, wenn |
-|---|---|---|
-| P1 Voice | Telnyx-Prompt auf Deutsch mit Bestätigung, Webhook `createOffer`, SMS über Telnyx | Echter Anruf erzeugt ein Angebot in D1, die SMS kommt an |
-| P2 Backend | Orchestrierung nach `createOffer`, Endpoints für Freigabe und Gebot, Typen anpassen | `POST /offers` → Matches stehen nach ≤ 20 s in D1. Ein Gebot setzt `replied` |
-| P3 Matching | Abnehmerliste (ca. 15 Einträge, fiktiv oder öffentlich, mit Test-Mails) + Gemini-Auswahl mit Begründung | Für „Perle, 2 t, Dolden“ kommen 3–5 sinnvolle Abnehmer heraus |
-| P4 Outreach | Mail über Resend + öffentliche Angebotsseite mit Gebotsformular | Mail kommt an, ein Gebot landet in D1 |
-| P5 Dashboard | Eine Seite: Angebot, Abnehmer mit Begründung, Gebote live, Button „Freigeben“ | Auf dem Beamer lesbar, aktualisiert sich ohne Reload |
-| P6 BizDev | 2–3 Anrufe nach Leitfaden, Pitch, Demo-Drehbuch, Marktplatz-Mock | Pitch mit echtem Zitat, Demo zweimal geprobt |
+Das Backend steht. Die Arbeit verschiebt sich auf Einrichten, Inhalte und Bühne.
 
-**Zeitplan:** Stunde 1: jeder Strang allein mit Testdaten. Ende Stunde 2: **erster Durchlauf von Anfang bis Ende**, auch wenn er hässlich ist. Stunde 3: polieren. Stunde 4: nur Proben und Puffer.
+| Wer | Macht | Fertig, wenn |
+|---|---|---|
+| P1 Voice | Telnyx-Tools `createOffer` und `getBids` anlegen, Prompt ergänzen, SMS-Absender klären | Echter Anruf erzeugt ein Angebot. Zweiter Anruf liest ein Gebot vor |
+| P2 Backend | Migration 0002 live, Deploy, Secrets, optional Token-Schutz | Live-URL besteht den Ablauf aus `platform/README.md` |
+| P3 Kartei & Matching | 10–15 Demo-Abnehmer mit eigenen Test-Adressen, Brauereien aus dem Umkreis importieren, optional Gemini-Begründung | Für „Perle, 2 t“ kommen 3–5 sinnvolle Vorschläge |
+| P4 Outreach | Resend-Domain und Absender, Mail-Texte schärfen, Marktplatz-Mock | Mail kommt an einer Test-Adresse an |
+| P5 Dashboard | Angebote, Vorschläge, Freigabe, Gebote live, Postausgang, Kartei mit Prioritäten, „Brauereien im Umkreis“ | Auf dem Beamer lesbar, aktualisiert sich ohne Reload |
+| P6 BizDev | 2–3 Anrufe nach Leitfaden, Pitch, Demo-Drehbuch | Pitch mit echtem Zitat, Demo zweimal geprobt |
+
+**Zeitplan:** Ende Stunde 1: Ablauf auf der Live-URL mit `curl` einmal komplett durch. Ende Stunde 2: mit echtem Anruf und Dashboard. Stunde 3: polieren. Stunde 4: nur Proben und Puffer.
 
 ## 9. Was wir bewusst nicht bauen
 

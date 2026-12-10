@@ -1,6 +1,6 @@
 # 🍺 Hops genommen – der KI-Hopfenmakler
 
-> Ein Anruf genügt, und der Hallertauer Hopfenbauer verkauft direkt an Brauereien in aller Welt.
+> Ein Anruf, mehrere Gebote: Der Hallertauer Hopfenpflanzer meldet seine Menge einmal am Telefon, wir holen Gebote bei Händlern, Genossenschaft, Marktplätzen und Brauereien ein.
 
 **Cloud Community Days 2026 · Track 2: Enable Bavarian Companies to do AI**
 
@@ -17,18 +17,24 @@ Die Hallertau ist das größte Hopfenanbaugebiet der Welt und steckt in der schw
 | **80–100 Mio €** | fehlen den deutschen Hopfenpflanzern 2026 |
 | **78 % → 34 %** | Anteil der Ernte mit Abnahmevertrag, 2026 bis 2029 |
 
-Immer mehr Hopfen steht also **ohne Vertrag** da und muss frei verkauft werden. Digitale Marktplätze gibt es schon (z. B. [Lupulin Exchange](https://www.brewersassociation.org/member-news/lupulin-exchange-and-yakima-chief-hops-collaborate-to-launch-market-platform-in-europe/)), aber der Familienbetrieb im Feld pflegt keine Inserate auf einer englischsprachigen Plattform.
+Dazu kommt: Der Weltmarkt ist **strukturell überversorgt**. Handel und Brauer haben volle Läger, Spotpreise lagen zuletzt teils unter den Herstellungskosten.
 
-**Die Marktplätze gibt es schon, nur der Bauer kommt nicht hin. Wir sind die Brücke.**
+**Was das für 2026 heißt:** Die schwache Ernte ist großteils über Verträge verkauft, freie Ware bleibt laut Pflanzerverband kaum übrig. **Das eigentliche Problem kommt danach:** Die Vertragsquote fällt auf 69 % für 2027 und 51 % für 2028, neue Verträge sind schwer zu bekommen. Immer mehr Pflanzer stehen also bald mit Ware ohne Abnehmer da.
+
+**Der Normalfall heute:** Der Pflanzer hat einen Vorvertrag mit seinem Händler oder der Genossenschaft (HVG). Was übrig ist, bietet er per Anruf demselben Händler an und nimmt, was geboten wird. Preise gibt es nur auf Anfrage. Digitale Spotmärkte sind angekündigt (z. B. [Lupulin Exchange](https://www.brewersassociation.org/member-news/lupulin-exchange-and-yakima-chief-hops-collaborate-to-launch-market-platform-in-europe/)), aber dort muss der Pflanzer selbst Inserate pflegen.
+
+**Wir ersetzen den Händler nicht, wir holen mehrere an den Tisch.** Details, Quellen und Annahmen: [`docs/PRODUKT.md`](docs/PRODUKT.md).
 
 ## Die Lösung
 
 Kein Formular, keine App, ein Anruf:
 
-1. **Anruf:** Der Bauer ruft an: „Ich hab noch zwei Tonnen Perle.“ Ein Voice-Agent fragt Sorte, Menge, Erntejahr und Preisvorstellung ab.
-2. **Matching:** Die KI sucht passende Käufer, also Craft-Brauereien aus der Open Brewery DB und Marktplätze.
-3. **Vermarktung:** Connectoren stellen das Angebot auf Plattformen ein und schreiben Brauereien persönlich auf Englisch an.
-4. **Rückmeldung:** Im Dashboard sieht man live, wer angeschrieben wurde und wer antwortet. Der Bauer bekommt einen Rückruf oder eine SMS.
+1. **Anruf:** Der Pflanzer ruft an: „Ich hab noch zwei Tonnen Perle.“ Der Voice-Agent fragt Sorte, Menge, Erntejahr, Form und Preisvorstellung ab und bestätigt alles. Eine SMS mit Zusammenfassung und Link folgt.
+2. **Vorschlag:** Die Plattform wählt 3–5 Abnehmer aus unserer **Kundenkartei**, nach Priorität (A/B/C), Sorte und Entfernung. Brauereien im Umkreis kommen aus der Open Brewery DB in die Kartei.
+3. **Anfrage:** Ein Mensch gibt im Dashboard frei. Jeder Abnehmer bekommt eine Mail mit eigenem Gebotslink, ohne Login.
+4. **Gebote:** Jedes Gebot geht per SMS an den Pflanzer. Alle Gebote sieht er auf einer Handy-Seite, oder er ruft an und der Agent liest sie vor.
+
+Liegt das Erntejahr in der Zukunft, wird daraus automatisch eine **Vertragsanfrage** für 2027 oder 2028.
 
 ## Architektur
 
@@ -45,14 +51,16 @@ Kein Formular, keine App, ein Anruf:
                        ┌─────────────────────────────┼─────────────────────────────┐
                        ▼                             ▼                             ▼
               ┌────────────────┐           ┌──────────────────┐          ┌──────────────────┐
-              │ Open Brewery DB│           │ Mail-Outreach    │          │ Marktplätze      │
-              │ (Brauereisuche)│           │ (Resend, EN)     │          │ (LEx u. a., Mock)│
+              │ Kundenkartei + │           │ Mail mit Gebots- │          │ SMS an Pflanzer  │
+              │ Open Brewery DB│           │ link (Resend)    │          │ (Telnyx)         │
               └────────────────┘           └──────────────────┘          └──────────────────┘
                                                      │
-                                                     ▼
-                                           ┌──────────────────┐
-                                           │ Dashboard (Demo) │
-                                           └──────────────────┘
+                       ┌─────────────────────────────┼─────────────────────────────┐
+                       ▼                             ▼                             ▼
+             ┌──────────────────┐          ┌──────────────────┐          ┌──────────────────┐
+             │ Dashboard        │          │ Gebotsseite      │          │ Pflanzer-Ansicht │
+             │ (Makler, intern) │          │ /b/:token        │          │ /p/:token        │
+             └──────────────────┘          └──────────────────┘          └──────────────────┘
 ```
 
 ## Backend lokal starten
@@ -64,7 +72,7 @@ npm run dev      # cf dev
 npm test
 ```
 
-Endpoints: `POST /offers` (Tool-Call `createOffer`), `GET /offers`, `GET /offers/:id/matches`.
+Alle Endpoints und der Ablauf: [`platform/README.md`](platform/README.md).
 
 ## Tech-Stack
 
@@ -73,9 +81,9 @@ Endpoints: `POST /offers` (Tool-Call `createOffer`), `GET /offers`, `GET /offers
 | Telefon | Telnyx AI Assistant mit Tool-Calls ins Backend |
 | Backend | TypeScript auf Cloudflare Workers (`/platform`, `cf` CLI) |
 | KI | Gemini über Vertex AI (Gesprächsauswertung, Matching, Mails) |
-| Daten | [Open Brewery DB](https://www.openbrewerydb.org/), öffentlich und kostenlos |
-| Speicher | Cloudflare D1 (Angebote, Matches, Outreach) |
-| Mail | Resend |
+| Daten | Eigene Kundenkartei + [Open Brewery DB](https://www.openbrewerydb.org/) (rund 1.400 deutsche Brauereien, Suche im Umkreis) |
+| Speicher | Cloudflare D1 (Angebote, Kartei, Matches mit Geboten, Postausgang) |
+| Mail / SMS | Resend / Telnyx Messaging, ohne Key im Trockenlauf |
 | Frontend | Kleines Dashboard in React oder Angular |
 
 ---
@@ -86,11 +94,10 @@ Endpoints: `POST /offers` (Tool-Call `createOffer`), `GET /offers`, `GET /offers
 
 Baut alles vom Anruf bis zur Datenbank.
 
-- Telnyx AI Assistant einrichten: Begrüßung, Fragen nach Sorte, Menge, Erntejahr, Preis, Rückrufnummer
-- Tool-Call `createOffer` ans Backend
-- Backend auf Cloudflare Workers: Endpoints, D1-Schema, Orchestrierung der Connectoren
-- Dashboard: Angebote, Matches und Outreach-Status live anzeigen
-- Rückmeldung an den Bauern (SMS oder Rückruf)
+- Telnyx AI Assistant einrichten: Begrüßung, Fragen nach Sorte, Menge, Erntejahr, Form, Preis, alles bestätigen
+- Tool-Calls `createOffer` (Angebot anlegen) und `getBids` (Gebote vorlesen) ans Backend
+- SMS über Telnyx Messaging: SMS-fähigen Absender klären (siehe `platform/README.md`)
+- Dashboard: Angebote, vorgeschlagene Abnehmer mit Begründung, Freigabe-Button, Gebote und Postausgang live, Kundenkartei pflegen
 
 **Ordner:** `/agent`, `/platform`, `/dashboard`
 
@@ -98,11 +105,11 @@ Baut alles vom Anruf bis zur Datenbank.
 
 Baut die Brücken zu anderen Plattformen, alle hinter demselben Interface (siehe unten).
 
-- **Open Brewery DB:** Brauereien suchen und nach Typ und Land filtern (z. B. `micro`, `brewpub`)
-- **Matching:** Gemini wählt passende Brauereien zur Sorte aus und begründet die Wahl
-- **Mail-Outreach:** Persönliche englische Anfrage generieren und über Resend versenden (in der Demo nur an eigene Test-Adressen!)
-- **Marktplatz-Connector:** Lupulin Exchange & Co. Es gibt keine öffentliche API, daher als Mock mit sauberem Interface, gern als MCP-Server
-- Optional: weitere Kanäle (HVG, Händlerportale, LinkedIn-Outreach)
+- **Kundenkartei füllen:** 10–15 Demo-Abnehmer (Händler, Genossenschaft, Marktplatz, Brauereien) mit **eigenen Test-Adressen** anlegen, Prioritäten setzen
+- **Open Brewery DB:** steht schon (`GET /buyers/nearby`, `POST /buyers/import`). Offen: zu importierten Brauereien eine Kontaktadresse ergänzen
+- **Matching mit Gemini:** Die Regeln in `platform/src/matching.ts` stehen. Gemini kann die Begründung schreiben oder die Auswahl verfeinern
+- **Mail-Text mit Gemini:** persönlicher formulieren, Deutsch für Händler, Englisch fürs Ausland (in der Demo nur an Test-Adressen!)
+- **Marktplatz-Connector:** Lupulin Exchange & Co. Es gibt keine öffentliche API, daher als Mock mit sauberem Interface
 
 **Ordner:** `/connectors`
 
@@ -122,39 +129,7 @@ Sorgt dafür, dass wir gewinnen.
 
 ## 🔌 Gemeinsame Schnittstellen
 
-Damit alle Teams parallel arbeiten können, gelten diese Typen von Anfang an (`/shared/types.ts`):
-
-```ts
-export type HopOffer = {
-  id: string;
-  farmerName: string;
-  farmerPhone: string;
-  region: "Hallertau" | "Spalt" | "Hersbruck" | "Tettnang" | "Elbe-Saale" | string;
-  variety: string;          // z. B. "Perle", "Hallertauer Tradition", "Mandarina Bavaria"
-  quantityKg: number;
-  harvestYear: number;
-  form: "Dolden" | "Pellets T90" | "Extrakt" | string;
-  priceIdeaEurPerKg?: number;
-  createdAt: string;        // ISO
-};
-
-export type BuyerMatch = {
-  offerId: string;
-  buyerName: string;
-  country: string;
-  channel: "email" | "marketplace";
-  contact?: string;
-  reason: string;           // KI-Begründung für das Matching
-  status: "matched" | "contacted" | "replied" | "declined";
-};
-
-export interface Connector {
-  name: string;
-  findBuyers(offer: HopOffer): Promise<BuyerMatch[]>;
-  publish?(offer: HopOffer): Promise<{ listingUrl?: string }>;
-  contact?(match: BuyerMatch, offer: HopOffer): Promise<BuyerMatch>;
-}
-```
+Alle Teams arbeiten gegen dieselben Typen in [`shared/types.ts`](shared/types.ts): `HopOffer`, `Buyer` (Kundenkartei), `BuyerMatch` (Anfrage samt Gebot), `OutboxMessage` (SMS und Mails) und das `Connector`-Interface. Wer die Typen ändert, sagt es laut.
 
 ## 📁 Repo-Struktur
 

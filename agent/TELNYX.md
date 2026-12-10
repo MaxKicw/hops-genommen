@@ -10,6 +10,8 @@
 ## Offen
 - Aufzeichnung aus oder Ansage am Anfang (aktuell an, mp3)
 - Webhook-Tool `createOffer` im Portal anlegen (URL siehe Backend unten), dann im Prompt nach der Bestätigung aufrufen lassen
+- Webhook-Tool `getBids` anlegen: `POST /tools/get-bids` mit `{ "farmerPhone": "<Anrufernummer>" }`. Fragt der Anrufer „Gibt es schon Gebote?“, ruft der Agent das Tool auf und liest das Feld `text` vor
+- SMS: Kann und darf die geliehene Nummer SMS senden? Sonst eigener SMS-Absender (siehe `platform/README.md`, Secrets)
 
 ## Nummer zurück an Walkahead
 Die Nummer ist von Walkahead geliehen, nicht freigeben, nicht kündigen.
