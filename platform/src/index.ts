@@ -77,6 +77,19 @@ const farmerUrl = (origin: string, o: OfferRow) => `${origin}/p/${o.farmer_token
 const offerLine = (o: HopOffer) =>
 	`${o.quantityKg.toLocaleString("de-DE")} kg ${o.variety}, Ernte ${o.harvestYear}, ${o.form}`;
 
+const alphaDe = (o: HopOffer) =>
+	o.alphaPercent !== undefined ? ` Alphasäure: ${o.alphaPercent.toLocaleString("de-DE")} %.` : "";
+const alphaEn = (o: HopOffer) =>
+	o.alphaPercent !== undefined ? ` Alpha acid: ${o.alphaPercent} %.` : "";
+
+// "ja", "yes", true, "true", 1 → true; "nein", "no", false, "false", 0 → false
+const toBool = (v: unknown) => {
+	const s = text(v).trim().toLowerCase();
+	if (["true", "ja", "yes", "1"].includes(s)) return true;
+	if (["false", "nein", "no", "0"].includes(s)) return false;
+	return undefined;
+};
+
 // ---------- Create offer (tool call createOffer from the Telnyx assistant) ----------
 
 async function createOffer(req: Request, origin: string): Promise<Response> {
@@ -88,19 +101,34 @@ async function createOffer(req: Request, origin: string): Promise<Response> {
 		"variety",
 		"quantityKg",
 		"harvestYear",
-		"form",
+		"uncontracted",
 	] as const;
 	const missing = required.filter((k) => b?.[k] === undefined || b?.[k] === "");
 	if (!b || missing.length) return json({ error: "missing fields", missing }, 400);
 
+	// Only free quantity: selling hops bound to a contract would make the grower breach it
+	const uncontracted = toBool(b.uncontracted);
+	if (uncontracted === undefined)
+		return json({ error: "invalid fields", invalid: ["uncontracted"] }, 400);
+	if (!uncontracted)
+		return json(
+			{
+				error: "not free",
+				text: "Für Hopfen, der schon im Vertrag ist, holen wir keine Gebote ein. Melden Sie sich gern, wenn Sie freie Ware haben.",
+			},
+			422,
+		);
+
 	const quantityKg = toNumber(b.quantityKg);
 	const harvestYear = toNumber(b.harvestYear);
 	const priceIdea = toNumber(b.priceIdeaEurPerKg);
+	const alpha = toNumber(b.alphaPercent);
 	const invalid = [
 		!(quantityKg! > 0) && "quantityKg",
 		!(Number.isInteger(harvestYear) && harvestYear! >= 2000 && harvestYear! <= 2100) &&
 			"harvestYear",
 		priceIdea !== undefined && !(priceIdea > 0) && "priceIdeaEurPerKg",
+		alpha !== undefined && !(alpha > 0 && alpha <= 25) && "alphaPercent",
 	].filter(Boolean);
 	if (invalid.length) return json({ error: "invalid fields", invalid }, 400);
 
@@ -112,17 +140,18 @@ async function createOffer(req: Request, origin: string): Promise<Response> {
 		variety: text(b.variety),
 		quantity_kg: quantityKg!,
 		harvest_year: harvestYear!,
-		form: text(b.form),
+		form: text(b.form).trim() || "Rohhopfen",
 		price_idea_eur_per_kg: priceIdea ?? null,
 		status: "neu",
 		farmer_token: crypto.randomUUID(),
 		created_at: now(),
+		alpha_percent: alpha ?? null,
 	};
 
 	await db()
 		.prepare(
-			`INSERT INTO offers (id, farmer_name, farmer_phone, region, variety, quantity_kg, harvest_year, form, price_idea_eur_per_kg, status, farmer_token, created_at)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			`INSERT INTO offers (id, farmer_name, farmer_phone, region, variety, quantity_kg, harvest_year, form, price_idea_eur_per_kg, status, farmer_token, created_at, alpha_percent)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		)
 		.bind(...Object.values(row))
 		.run();
@@ -210,8 +239,8 @@ async function requestBids(offerRow: OfferRow, origin: string) {
 			? `${contract ? "Forward contract" : "Offer"}: ${offer.quantityKg} kg ${offer.variety} (${offer.region}, crop ${offer.harvestYear})`
 			: `${contract ? "Vertragsanfrage" : "Angebot"}: ${offerLine(offer)} aus der ${offer.region}`;
 		const body = en
-			? `Hello ${m.buyer_name},\n\na grower from ${offer.region}, Germany, offers ${offer.quantityKg} kg ${offer.variety} (crop ${offer.harvestYear}, ${offer.form}).\nWe are collecting bids. You can name your price here, no login needed:\n${link}\n\nBest regards\nHops genommen`
-			: `Guten Tag ${m.buyer_name},\n\nein Pflanzer aus der ${offer.region} bietet ${offerLine(offer)} an${contract ? " und sucht dafür einen Abnahmevertrag" : ""}.\nWir holen dazu Gebote ein. Ihr Gebot geben Sie hier ab, ohne Anmeldung:\n${link}\n\nViele Grüße\nHops genommen`;
+			? `Hello ${m.buyer_name},\n\na grower from ${offer.region}, Germany, offers ${offer.quantityKg} kg ${offer.variety} (crop ${offer.harvestYear}, ${offer.form}).${alphaEn(offer)}\nWe are collecting bids. You can name your price here, no login needed:\n${link}\n\nBest regards\nHops genommen`
+			: `Guten Tag ${m.buyer_name},\n\nein Pflanzer aus der ${offer.region} bietet ${offerLine(offer)} an${contract ? " und sucht dafür einen Abnahmevertrag" : ""}.${alphaDe(offer)}\nWir holen dazu Gebote ein. Ihr Gebot geben Sie hier ab, ohne Anmeldung:\n${link}\n\nViele Grüße\nHops genommen`;
 		await sendMail(db(), cfg(), { offerId: offer.id, to: m.contact!, subject, body });
 		await db().prepare("UPDATE matches SET status = 'contacted' WHERE id = ?").bind(m.id).run();
 	}
@@ -263,8 +292,8 @@ async function acceptBid(o: OfferRow, matchId: string, origin: string): Promise<
 				? `Accepted: ${qty} kg ${o.variety} at ${eur(win.bid_eur_per_kg, "en")}`
 				: `Zuschlag: ${qty} kg ${o.variety} zu ${price}`,
 			body: en
-				? `Hello ${win.buyer_name},\n\nthe grower has accepted your bid: ${qty} kg ${o.variety} (crop ${o.harvest_year}, ${o.form}) at ${eur(win.bid_eur_per_kg, "en")}.\nPlease contact the grower to arrange the details:\n${o.farmer_name}, ${o.farmer_phone}\n\nBest regards\nHops genommen`
-				: `Guten Tag ${win.buyer_name},\n\nder Pflanzer hat Ihr Gebot angenommen: ${qty} kg ${o.variety}, Ernte ${o.harvest_year}, ${o.form}, zu ${price}.\nBitte melden Sie sich zur Abwicklung direkt beim Pflanzer:\n${o.farmer_name}, ${o.farmer_phone}\n\nViele Grüße\nHops genommen`,
+				? `Hello ${win.buyer_name},\n\nthe grower has accepted your bid: ${qty} kg ${o.variety} (crop ${o.harvest_year}, ${o.form}) at ${eur(win.bid_eur_per_kg, "en")}.\nPlease contact the grower to arrange the details:\n${o.farmer_name}, ${o.farmer_phone}\nPlease check the hop certificate when you arrange delivery.\n\nBest regards\nHops genommen`
+				: `Guten Tag ${win.buyer_name},\n\nder Pflanzer hat Ihr Gebot angenommen: ${qty} kg ${o.variety}, Ernte ${o.harvest_year}, ${o.form}, zu ${price}.\nBitte melden Sie sich zur Abwicklung direkt beim Pflanzer:\n${o.farmer_name}, ${o.farmer_phone}\nBitte lassen Sie sich bei der Abwicklung das Hopfenzertifikat zeigen.\n\nViele Grüße\nHops genommen`,
 		});
 	}
 

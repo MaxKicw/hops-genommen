@@ -15,6 +15,7 @@ export type OfferRow = {
 	status: "neu" | "angefragt" | "verkauft";
 	farmer_token: string | null;
 	created_at: string;
+	alpha_percent: number | null;
 };
 
 export type BuyerRow = {
@@ -77,6 +78,7 @@ export const toOffer = (r: OfferRow): HopOffer => ({
 	quantityKg: r.quantity_kg,
 	harvestYear: r.harvest_year,
 	form: r.form,
+	alphaPercent: opt(r.alpha_percent),
 	priceIdeaEurPerKg: opt(r.price_idea_eur_per_kg),
 	status: r.status,
 	createdAt: r.created_at,

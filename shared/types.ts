@@ -6,8 +6,11 @@ export type HopOffer = {
 	variety: string; // e.g. "Perle", "Hallertauer Tradition", "Mandarina Bavaria"
 	quantityKg: number;
 	harvestYear: number; // a future year makes it a contract request
-	form: "Dolden" | "Pellets T90" | "Extrakt" | string;
+	form: "Rohhopfen" | "Pellets T90" | "Extrakt" | string; // optional on input, default "Rohhopfen"
+	alphaPercent?: number; // alpha acid in %, if the grower knows it
 	priceIdeaEurPerKg?: number;
+	// Input only, required: the quantity is not bound to a contract. false = no offer is created
+	uncontracted?: boolean;
 	status?: "neu" | "angefragt" | "verkauft"; // set by the server
 	createdAt: string; // ISO
 };

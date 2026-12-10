@@ -28,10 +28,14 @@
 | Variety | yes | Perle, Herkules, Hallertauer Tradition | Drives which buyers fit |
 | Quantity | yes | 2,000 kg | Store in kg. 1 Zentner = 50 kg |
 | Harvest year | yes | 2026 | **A future year makes it a contract request** instead of spot |
-| Form | yes | Cones, pellets T90, extract | |
+| **Quantity is free** | **yes** | "Ist die Menge frei, also nicht schon im Vertrag?" | **"No" → no offer.** Selling contracted hops would make the grower breach the contract. The agent says so politely |
+| Alpha acid % | no | 7.5 % | Most important quality value, drives the price for bitter varieties. Ask "Kennen Sie den Alphawert?", don't push |
+| Form | no | Rohhopfen | **Don't ask.** Growers deliver dried raw hops, pellets/extract are made by processors. Default "Rohhopfen" [Assumption, check in BizDev calls] |
 | Price idea | no | 3.00 €/kg | **Visible to the grower only**, never to buyers |
 
 The agent repeats everything and asks "Stimmt das so?" before it creates the offer.
+
+**Not asked on purpose:** certification (legally required for marketing; the award email asks the buyer to check the certificate), organic (later). Every extra question makes the call longer and adds mishearing risk.
 
 ### 2. Request (automatic)
 
@@ -43,7 +47,7 @@ The agent repeats everything and asks "Stimmt das so?" before it creates the off
 
 **Buyers without email** (e.g. freshly imported breweries) are selected and reported as "skipped", not contacted.
 
-**The buyer email contains** variety, quantity, harvest year, form, region, "contract request" if applicable, and the personal bid link. **It does not contain** the grower's name, phone or price idea.
+**The buyer email contains** variety, quantity, harvest year, form, alpha acid if known, region, "contract request" if applicable, and the personal bid link. **It does not contain** the grower's name, phone or price idea.
 
 **SMS to the grower** (German, as sent): "Danke! Wir haben [quantity variety, harvest, form]. [N] Abnehmer sind angefragt, jedes Gebot kommt per SMS. Verkauft wird erst, wenn Sie ein Gebot annehmen. Alle Gebote: [link]"
 
@@ -71,7 +75,7 @@ The agent repeats everything and asks "Stimmt das so?" before it creates the off
 **No accidental sales:** the page has a confirmation step ("Wirklich verkaufen?"). On the phone the agent names buyer and price and asks explicitly. Phone acceptance only works from the grower's own number.
 
 **Then, automatically:**
-- **Buyer:** "Zuschlag" email with quantity, variety, price and, **only now**, the grower's name and phone for fulfilment.
+- **Buyer:** "Zuschlag" email with quantity, variety, price and, **only now**, the grower's name and phone for fulfilment, plus a reminder to check the hop certificate.
 - **Other bidders:** "Vergeben" email, no price, no buyer name.
 - **Grower:** SMS "Verkauft! [quantity variety] an [buyer] zu [price]. [buyer] meldet sich zur Abwicklung. Kontakt: …"
 - **Offer is closed:** no new bids, no second acceptance, no new requests.
@@ -96,7 +100,7 @@ Delivery, certificate and payment are settled directly between grower and buyer.
 
 | Information | Grower | Buyer before acceptance | Winning buyer | Team (dashboard) |
 |---|---|---|---|---|
-| Variety, quantity, year, form, region | ✅ | ✅ | ✅ | ✅ |
+| Variety, quantity, year, form, alpha, region | ✅ | ✅ | ✅ | ✅ |
 | Grower's name and phone | ✅ | ❌ | ✅ | ✅ |
 | Grower's price idea | ✅ | ❌ | ❌ | ✅ |
 | Bids | all | own only | own only | all |

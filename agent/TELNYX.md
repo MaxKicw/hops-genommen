@@ -22,4 +22,5 @@ The number is borrowed from Walkahead: do not release it, do not cancel it.
 
 ## Backend
 - Live: https://hopps-platform.winter-cloud-bb07.workers.dev (worker `hopps-platform`, D1 `hopps-db` = `5bfc2217-d068-4435-9655-ee7dde3e1317`)
-- Tool `createOffer`: `POST /offers` with JSON `farmerName, farmerPhone, region, variety, quantityKg, harvestYear, form, priceIdeaEurPerKg?`
+- Tool `createOffer`: `POST /offers` with JSON `farmerName, farmerPhone, region, variety, quantityKg, harvestYear, uncontracted, alphaPercent?, priceIdeaEurPerKg?` (`form` optional, default `Rohhopfen`, don't ask)
+- Prompt must ask: "Ist die Menge frei, also nicht schon im Vertrag?" (required; on "no" the backend answers `422` with a `text` to read out) and "Kennen Sie den Alphawert?" (optional). See `docs/FLOW.md`

@@ -8,7 +8,7 @@ Backend of Hops genommen: a Cloudflare Worker (TypeScript) with a D1 database. I
 - **Worker:** `hopps-platform`
 - **Database:** D1 `hopps-db`, ID `5bfc2217-d068-4435-9655-ee7dde3e1317`
 - **Tables:** `offers`, `buyers` (registry), `matches` (request incl. bid), `messages` (outbox). See `migrations/`.
-- ⚠️ **Migration `0002_bids_and_buyers.sql` is not applied live yet.** Migrate live first, then deploy (see below).
+- ⚠️ **Migrations `0002_bids_and_buyers.sql` and `0003_offer_quality.sql` are not applied live yet.** Migrate live first, then deploy (see below).
 
 ## Flow
 
@@ -60,10 +60,12 @@ All JSON endpoints send CORS headers, so the dashboard can live on another domai
 ```sh
 curl -X POST https://hopps-platform.winter-cloud-bb07.workers.dev/offers \
   -H 'content-type: application/json' \
-  -d '{"farmerName":"Testhof","farmerPhone":"+490000000","region":"Hallertau","variety":"Perle","quantityKg":2000,"harvestYear":2026,"form":"Pellets T90"}'
+  -d '{"farmerName":"Testhof","farmerPhone":"+490000000","region":"Hallertau","variety":"Perle","quantityKg":2000,"harvestYear":2026,"uncontracted":true,"alphaPercent":7.5}'
 ```
 
-Required: `farmerName`, `farmerPhone`, `region`, `variety`, `quantityKg`, `harvestYear`, `form`. Optional: `priceIdeaEurPerKg`. A missing field returns `400` with `missing: [...]`.
+Required: `farmerName`, `farmerPhone`, `region`, `variety`, `quantityKg`, `harvestYear`, `uncontracted`. Optional: `alphaPercent` (0–25), `priceIdeaEurPerKg`, `form` (default `Rohhopfen`). A missing field returns `400` with `missing: [...]`.
+
+`uncontracted` must be `true` (also accepts `"ja"`). If it is `false`/`"nein"`, no offer is created and the response is `422` with a `text` the agent reads out.
 
 Create test data with `farmerName: "Testhof"` so we can delete it before the demo.
 
@@ -136,7 +138,7 @@ Without a key, that channel runs as a dry run.
 
 ## What's still missing (your tasks)
 
-1. **Apply migration 0002 live**, then deploy.
+1. **Apply migrations 0002 and 0003 live**, then deploy.
 2. **Fill the registry:** 10–15 demo buyers with **our own test addresses** via `POST /buyers`. Find nearby breweries via `GET /buyers/nearby` and import with `POST /buyers/import`. Open Brewery DB has no emails, add them via `PATCH`.
 3. **Telnyx tools:** `createOffer` → `POST /offers`, `getBids` → `POST /tools/get-bids`, `acceptBid` → `POST /tools/accept-bid` as webhook tools. Prompt: when the caller asks for bids, call `getBids` with the caller ID and read `text`. To accept the best, the agent **asks explicitly** ("Wollen Sie wirklich an … zu … verkaufen?") and only then calls `acceptBid` with `bestMatchId`. Details in `agent/TELNYX.md`.
 4. **Dashboard:** watch and maintain only, no approval. `GET /offers`, then `GET /offers/:id` (matches, bids, outbox). Plus a registry page with priority and block list, "nearby breweries" and optionally "request again" (`POST /offers/:id/request-bids`).
