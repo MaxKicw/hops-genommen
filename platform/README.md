@@ -60,12 +60,12 @@ All JSON endpoints send CORS headers, so the dashboard can live on another domai
 ```sh
 curl -X POST https://hopps-platform.winter-cloud-bb07.workers.dev/offers \
   -H 'content-type: application/json' \
-  -d '{"farmerName":"Testhof","farmerPhone":"+490000000","region":"Hallertau","variety":"Perle","quantityKg":2000,"harvestYear":2026,"uncontracted":true,"alphaPercent":7.5}'
+  -d '{"farmerName":"Testhof","farmerPhone":"+490000000","region":"Hallertau","variety":"Perle","quantityKg":2000,"harvestYear":2026,"alphaPercent":7.5}'
 ```
 
-Required: `farmerName`, `farmerPhone`, `region`, `variety`, `quantityKg`, `harvestYear`, `uncontracted`. Optional: `alphaPercent` (0–25), `priceIdeaEurPerKg`, `form` (default `Rohhopfen`). A missing field returns `400` with `missing: [...]`.
+Required: `farmerName`, `farmerPhone`, `region`, `variety`, `quantityKg`, `harvestYear`. Optional: `alphaPercent` (0–25), `priceIdeaEurPerKg`, `form` (default `Rohhopfen`), `uncontracted` (default `true`). A missing field returns `400` with `missing: [...]`.
 
-`uncontracted` must be `true` (also accepts `"ja"`). If it is `false`/`"nein"`, no offer is created and the response is `422` with a `text` the agent reads out.
+If `uncontracted` is `false` (the grower said the hops are under contract), no offer is created and the response is `422` with a `text` the agent reads out.
 
 Create test data with `farmerName: "Testhof"` so we can delete it before the demo.
 

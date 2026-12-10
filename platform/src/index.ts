@@ -101,13 +101,14 @@ async function createOffer(req: Request, origin: string): Promise<Response> {
 		"variety",
 		"quantityKg",
 		"harvestYear",
-		"uncontracted",
 	] as const;
 	const missing = required.filter((k) => b?.[k] === undefined || b?.[k] === "");
 	if (!b || missing.length) return json({ error: "missing fields", missing }, 400);
 
-	// Only free quantity: selling hops bound to a contract would make the grower breach it
-	const uncontracted = toBool(b.uncontracted);
+	// Only free quantity. Default: free, because the grower calls to sell. Only an explicit
+	// "under contract" from the agent stops the offer (selling it would breach the contract)
+	const uncontracted =
+		b.uncontracted === undefined || b.uncontracted === "" ? true : toBool(b.uncontracted);
 	if (uncontracted === undefined)
 		return json({ error: "invalid fields", invalid: ["uncontracted"] }, 400);
 	if (!uncontracted)

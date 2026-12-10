@@ -123,7 +123,7 @@ The price idea is hidden from buyers because otherwise everyone bids exactly tha
 
 | ID | Requirement | Prio | Status |
 |---|---|---|---|
-| FR-01 | Agent captures name, region, variety, quantity (kg), harvest year (future allowed), **quantity is free (required, else no offer)**, optional alpha acid and price idea, confirms, calls `createOffer`. Phone normalized to +49… | Must | Backend ✅, Telnyx tool open |
+| FR-01 | Agent captures name, region, variety, quantity (kg), harvest year (future allowed), optional alpha acid and price idea (3 questions + confirmation, see FLOW.md); quantity asked as „noch ohne Abnehmer“, contracted hops → no offer; confirms, calls `createOffer`. Phone normalized to +49… | Must | Backend ✅, Telnyx tool open |
 | FR-02 | Confirmation SMS with summary and link to the grower page | Must | ✅ (dry run without key) |
 | FR-03 | **Buyer registry**: type, contact, city, varieties, **priority A/B/C** | Must | ✅ API, dashboard page open |
 | FR-04 | **Nearby breweries** from Open Brewery DB, import as C buyer with one click | Must | ✅ API |

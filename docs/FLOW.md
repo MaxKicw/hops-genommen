@@ -20,39 +20,26 @@
 
 ### 1. Report (call)
 
-| Field | Required | Example | Rule |
+**Three questions and one confirmation. The call should take under a minute.**
+
+| # | Agent asks (German) | Fills | Notes |
 |---|---|---|---|
-| Name | yes | "Huber, farm in Wolnzach" | Ask to spell it if unclear |
-| Phone | yes | Caller ID | Normalized to `+49…`. Used later to find the grower's offers |
-| Region | yes | Hallertau, Spalt, Hersbruck, Tettnang, Elbe-Saale | Drives distance to buyers |
-| Variety | yes | Perle, Herkules, Hallertauer Tradition | Drives which buyers fit |
-| Quantity | yes | 2,000 kg | Store in kg. 1 Zentner = 50 kg |
-| Harvest year | yes | 2026 | **A future year makes it a contract request** instead of spot |
-| **Not yet sold** | **yes** | See "The free-quantity question" below | Only hops that are not promised to anyone. Selling contracted hops would make the grower breach the contract |
-| Alpha acid % | no | 7.5 % | Most important quality value, drives the price for bitter varieties. Ask "Kennen Sie den Alphawert?", don't push |
-| Form | no | Rohhopfen | **Don't ask.** Growers deliver dried raw hops, pellets/extract are made by processors. Default "Rohhopfen" [Assumption, check in BizDev calls] |
-| Price idea | no | 3.00 €/kg | **Visible to the grower only**, never to buyers |
+| 1 | „Wie heißen Sie und wo ist Ihr Hof?“ | `farmerName`, `region` | Agent maps the village to the region (Wolnzach → Hallertau). Spell the name only if unclear |
+| 2 | „Welche Sorte und wie viel haben Sie **noch ohne Abnehmer**?“ | `variety`, `quantityKg` | "Ohne Abnehmer" covers the contract question, no extra question. 1 Zentner = 50 kg |
+| 3 | „Kennen Sie den Alphawert oder haben Sie eine Preisvorstellung?“ | `alphaPercent`, `priceIdeaEurPerKg` | Optional, one question for both. "Nein" is fine |
+| ✓ | „Also 2.000 Kilo Perle aus der Ernte 2026, noch ohne Vertrag. Stimmt das so?“ | – | Only then call `createOffer` |
 
-The agent repeats everything and asks "Stimmt das so?" before it creates the offer.
+**Not asked, filled by the agent or the backend:**
+- `farmerPhone`: caller ID.
+- `harvestYear`: the last harvest, unless the grower names a future year themselves (then it's a contract request). It is said out loud in the confirmation, so a wrong year gets corrected.
+- `form`: default "Rohhopfen". Growers deliver dried raw hops [Assumption, check in BizDev calls].
+- `uncontracted`: default `true`, because the grower calls to sell.
 
-#### The free-quantity question
+**If the grower says it is under contract** („Die gehen an die HVG“): the agent explains that we only collect bids for hops without a buyer, and sends `uncontracted: false`. The backend creates no offer and returns a `text` to read out. „Teils“ / „die Hälfte“: the agent asks once how much is without a buyer and uses that quantity.
 
-Ask about **one concrete fact**, with the quantity the grower just named. No jargon like "frei" on its own: growers may read it as "available now" or "not yet delivered".
+**Not asked on purpose:** certification (the award email asks the buyer to check the certificate), organic, form. Every extra question makes the call longer and adds mishearing risk.
 
-> **„Haben Sie diese 2.000 Kilo schon jemandem zugesagt, zum Beispiel über einen Vorvertrag mit Ihrem Händler oder der HVG?“**
-
-For a future harvest year: „Haben Sie für die Ernte 2028 schon einen Vertrag über diese Menge?“
-
-| Grower says | Agent does | `uncontracted` |
-|---|---|---|
-| „Nein“, „Das ist Freihopfen“, „Das ist übrig“ | Continue | `true` |
-| „Ja“, „Die gehen an die HVG“ | Explain we only collect bids for hops without a buyer, offer to call again with free hops. No offer | `false` (backend answers `422` with a text to read out) |
-| „Teils“, „Die Hälfte“ | Ask: „Wie viel davon ist noch nicht zugesagt?“ Use **that** quantity | `true`, with the free quantity |
-| „Weiß ich nicht genau“ | Ask once: „Steht diese Menge in einem Vertrag?“ Still unclear → no offer, ask to call back | – |
-
-Careful: the question is phrased negatively for the grower, so **"Nein" means `uncontracted: true`**. The agent maps the meaning, never the literal yes/no.
-
-**Not asked on purpose:** certification (legally required for marketing; the award email asks the buyer to check the certificate), organic (later). Every extra question makes the call longer and adds mishearing risk.
+**Price idea:** visible to the grower only, never to buyers.
 
 ### 2. Request (automatic)
 

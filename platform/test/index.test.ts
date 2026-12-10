@@ -49,16 +49,15 @@ it("rejects an offer with a quantity that is not a number", async () => {
 	expect(await response.json()).toMatchObject({ invalid: ["quantityKg"] });
 });
 
-it("only accepts free quantity: missing answer is 400, contracted hops are refused", async () => {
+it("treats the quantity as free by default and refuses contracted hops", async () => {
 	const { uncontracted: _, ...withoutAnswer } = offerInput;
-	const missing = await post("/offers", withoutAnswer);
-	expect(missing.status).toBe(400);
-	expect(await missing.json()).toMatchObject({ missing: ["uncontracted"] });
+	const free = await post("/offers", { ...withoutAnswer, farmerPhone: "+49 160 9990002" });
+	expect(free.status).toBe(201);
 
 	const contracted = await post("/offers", {
 		...offerInput,
 		farmerPhone: "+49 160 9990000",
-		uncontracted: "nein",
+		uncontracted: false,
 	});
 	expect(contracted.status).toBe(422);
 	expect(((await contracted.json()) as { text: string }).text).toContain("schon im Vertrag");

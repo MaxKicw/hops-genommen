@@ -9,7 +9,7 @@ export type HopOffer = {
 	form: "Rohhopfen" | "Pellets T90" | "Extrakt" | string; // optional on input, default "Rohhopfen"
 	alphaPercent?: number; // alpha acid in %, if the grower knows it
 	priceIdeaEurPerKg?: number;
-	// Input only, required: the quantity is not bound to a contract. false = no offer is created
+	// Input only, optional (default true): false = the quantity is under contract, no offer is created
 	uncontracted?: boolean;
 	status?: "neu" | "angefragt" | "verkauft"; // set by the server
 	createdAt: string; // ISO
