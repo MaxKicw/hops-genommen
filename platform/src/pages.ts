@@ -23,15 +23,18 @@ export const eur = (n: number, lang: "de" | "en" = "de") =>
 const page = (title: string, body: string, lang: "de" | "en") => `<!DOCTYPE html>
 <html lang="${lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(title)}</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Playfair+Display:wght@600&display=swap" rel="stylesheet">
 <style>
-body{font:18px/1.45 system-ui,sans-serif;margin:0;padding:20px;max-width:560px;margin-inline:auto;color:#1d2a1b;background:#f6f8f2}
-h1{font-size:24px;margin:0 0 4px}.muted{color:#5b6757}.card{background:#fff;border-radius:12px;padding:16px;margin:14px 0;box-shadow:0 1px 3px #0001}
-dl{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;margin:0}dt{color:#5b6757}dd{margin:0;font-weight:600}
-label{display:block;margin:12px 0 4px;font-weight:600}input,textarea{width:100%;box-sizing:border-box;font:inherit;padding:10px;border:1px solid #b9c4b2;border-radius:8px}
-button{margin-top:16px;width:100%;padding:14px;font:inherit;font-weight:700;color:#fff;background:#3d7a2a;border:0;border-radius:10px}
-.bid{display:flex;justify-content:space-between;gap:12px;align-items:baseline}.price{font-size:22px;font-weight:700}.best{border:2px solid #3d7a2a}
-.btn{display:block;text-align:center;margin-top:12px;padding:12px;border-radius:10px;background:#3d7a2a;color:#fff;font-weight:700;text-decoration:none}
-.tag{display:inline-block;background:#e4eedc;border-radius:6px;padding:1px 8px;font-size:15px}
+body{font:17px/1.6 Inter,system-ui,sans-serif;margin:0;padding:20px;max-width:560px;margin-inline:auto;color:#1F1A26;background:#FAF7F0}
+h1,h2,h3{font-family:"Playfair Display",Georgia,serif;font-weight:600;line-height:1.1;color:#3D2B56}
+h1{font-size:30px;margin:0 0 6px}.muted{color:#5A5263}.card{background:#FFFFFF;border:1px solid #E7E1D6;border-radius:20px;padding:18px;margin:14px 0}
+dl{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;margin:0}dt{color:#5A5263}dd{margin:0;font-weight:600}
+a{color:#3D2B56}
+label{display:block;margin:12px 0 4px;font-weight:600}input,textarea,select{width:100%;box-sizing:border-box;font:inherit;padding:10px 14px;min-height:44px;border:1px solid #E7E1D6;border-radius:14px;background:#FFFFFF}
+button{margin-top:16px;width:100%;min-height:44px;padding:16px 30px;font:inherit;font-weight:600;color:#FFFFFF;background:#3D2B56;border:0;border-radius:999px;cursor:pointer}
+.bid{display:flex;justify-content:space-between;gap:12px;align-items:baseline}.price{display:inline-block;font-size:20px;font-weight:600;background:#F6E7C4;color:#6B4C0E;border-radius:999px;padding:2px 14px}.best{border:2px solid #3D2B56}
+.btn{display:block;text-align:center;margin-top:12px;padding:16px 30px;border-radius:999px;background:#3D2B56;color:#FFFFFF;font-weight:600;text-decoration:none}
+.tag{display:inline-block;background:#EBEFD3;color:#55621F;border-radius:999px;padding:2px 12px;font-size:14px;font-weight:600}
 </style></head><body>${body}</body></html>`;
 
 // Buyers never see the grower's price idea, otherwise everyone bids exactly that
