@@ -11,6 +11,7 @@ import {
 	getMatches,
 	getOffer,
 	getOfferByToken,
+	insertEvent,
 	listEvents,
 	listFarmers,
 	listOffers,
@@ -97,7 +98,14 @@ async function postOffer(req: Request, origin: string): Promise<Response> {
 		"form",
 	] as const;
 	const missing = required.filter((k) => b?.[k] === undefined || b?.[k] === null || b?.[k] === "");
-	if (!b || missing.length) return json({ error: "missing fields", missing }, 400);
+	if (!b || missing.length) {
+		await insertEvent({
+			type: "offer_rejected",
+			message: `missing ${missing.join(",")}; received ${JSON.stringify(b)?.slice(0, 500)}`,
+			delivery: "none",
+		});
+		return json({ error: "missing fields", missing }, 400);
+	}
 
 	const quantityKg = toNumber(b.quantityKg);
 	const harvestYear = toNumber(b.harvestYear);
@@ -109,7 +117,14 @@ async function postOffer(req: Request, origin: string): Promise<Response> {
 		priceIdea !== undefined && !(priceIdea > 0) && "priceIdeaEurPerKg",
 		!normalizePhone(text(b.farmerPhone)) && "farmerPhone",
 	].filter(Boolean);
-	if (invalid.length) return json({ error: "invalid fields", invalid }, 400);
+	if (invalid.length) {
+		await insertEvent({
+			type: "offer_rejected",
+			message: `invalid ${invalid.join(",")}; received ${JSON.stringify(b).slice(0, 500)}`,
+			delivery: "none",
+		});
+		return json({ error: "invalid fields", invalid }, 400);
+	}
 
 	const source = b.source === "phone" || b.source === "whatsapp" ? b.source : "api";
 	const r = await createOffer(
@@ -418,7 +433,17 @@ async function route(req: Request): Promise<Response> {
 	}
 
 	// Everything below needs the API token
-	if (!authorized(req)) return json({ error: "unauthorized" }, 401);
+	if (!authorized(req)) {
+		// Log rejected calls (e.g. a misconfigured Telnyx tool), never the token itself
+		const h = req.headers.get("authorization") ?? "";
+		const shape = h ? `${h.split(" ")[0]} … (${h.length} Zeichen)` : "kein Authorization-Header";
+		await insertEvent({
+			type: "api_unauthorized",
+			message: `${M} ${pathname}: ${shape}`,
+			delivery: "none",
+		});
+		return json({ error: "unauthorized" }, 401);
+	}
 
 	if (pathname === "/offers" && M === "POST") return postOffer(req, origin);
 	if (pathname === "/offers" && M === "GET")
