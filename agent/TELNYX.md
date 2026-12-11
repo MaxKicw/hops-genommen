@@ -19,7 +19,7 @@ Prompt and tool definitions: [`PROMPT.md`](PROMPT.md).
 
 ## Returning the number to Walkahead
 The number is borrowed from Walkahead: do not release it, do not cancel it.
-1. Set number `3099618097183589706` back to `connection_id` `3098021857421428387` (`walkahead-pstn`)
+1. Set number `3099618097183589706` back to `connection_id` `3098021857421428387` (`walkahead-pstn`) ✅ done 2026-12-11; `CALL_CONNECTION_ID` in `platform/cloudflare.config.ts` emptied, so the backend no longer calls out with the number
 2. In Walkahead (tenant b2c) re-enable `pstnInbound` and `pstnOutbound`
 3. Then delete the assistant; delete the TeXML app `3111779911665190490` separately in the portal
 

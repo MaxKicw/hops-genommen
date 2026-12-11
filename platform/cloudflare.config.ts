@@ -18,9 +18,10 @@ export default defineConfig({
 			WA_BUSINESS_NUMBER: bindings.text(""), // z. B. 4915551234567, für wa.me-Links
 			WA_TEMPLATE_NAME: bindings.text("hopps_update"), // für Nachrichten außerhalb des 24-h-Fensters
 			WA_TEMPLATE_LANG: bindings.text("de"),
-			// TeXML app of the agent number (+49 89 41629441), for the callback about a new bid.
-			// Calls only go out once the secret TELNYX_API_KEY is set as well.
-			CALL_CONNECTION_ID: bindings.text("3111779911665190490"),
+			// TeXML app for the callback about a new bid. Empty = dry run.
+			// The hackathon number +49 89 41629441 went back to Walkahead on 2026-12-11; it was
+			// "3111779911665190490" (TeXML app of the hopps-hopfenmakler assistant) until then.
+			CALL_CONNECTION_ID: bindings.text(""),
 		},
 	},
 });

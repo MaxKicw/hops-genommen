@@ -6,7 +6,7 @@
 
 **🌐 Platform (live): https://hopps-platform.winter-cloud-bb07.workers.dev**
 
-**📞 Call the agent: [+49 89 41629441](tel:+498941629441)**: report an offer, it shows up on the platform within 10 seconds.
+**📞 Phone agent: offline since 2026-12-11.** During the hackathon it answered on +49 89 41629441; the number was borrowed from Walkahead and is back there. To run it again, see [`agent/TELNYX.md`](agent/TELNYX.md).
 
 **Building something? Read [`docs/FLOW.md`](docs/FLOW.md) first**: flow, required data, rules, who sees what and the MVP decisions on one page. Why we build it this way: [`docs/PRODUCT.md`](docs/PRODUCT.md).
 
@@ -16,7 +16,7 @@ The product speaks German to growers (phone, SMS, pages). Docs are in English.
 
 | What | Where |
 |---|---|
-| **Phone agent number** | [+49 89 41629441](tel:+498941629441) (borrowed from Walkahead, see [`agent/TELNYX.md`](agent/TELNYX.md)) |
+| **Phone agent number** | Offline. During the hackathon: +49 89 41629441, borrowed from Walkahead and returned on 2026-12-11 (see [`agent/TELNYX.md`](agent/TELNYX.md)) |
 | **Live** | https://hopps-platform.winter-cloud-bb07.workers.dev shows the real offers from calls, updating live · health check `/health` · API needs the token (ask Max) |
 | Backend docs: endpoints, deploy, secrets | [`platform/README.md`](platform/README.md) |
 | **Clickable prototype** (buyer, farmer, team views) | [`prototype/index.html`](prototype/index.html) (open in a browser, works offline) · [shared artifact](https://claude.ai/artifact/DhHiKof6WTz2RCiM1gAZcg) |
